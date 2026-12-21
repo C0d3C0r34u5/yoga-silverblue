@@ -33,6 +33,7 @@ while letting packages be managed declaratively through `overlay.yaml`.
 - [x] Full QEMU install from ISO including LUKS + first boot verification
       (installed to virtual disk with LUKS passphrase, unlocked at boot, logged into GNOME,
       verified theming service, extensions, Extension Manager flatpak, and GNOME Software)
+- [x] GNOME Software click-through Flatpak install verified in VM (Flatseal 2.4.1 installed from GUI)
 - [x] GitHub Actions image build/push to GHCR (public image at
       `ghcr.io/c0d3c0r34u5/yoga-silverblue:45`)
 - [x] `overlay-dnf` helper (`list`, `install`, `remove`, `restore`, `status`, `check-update`, `upgrade`, `update`)
