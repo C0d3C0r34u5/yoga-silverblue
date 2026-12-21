@@ -181,7 +181,13 @@ def render(cfg):
         rootfs = ROOT / "rootfs"
         if not rootfs.exists():
             raise SystemExit("theming.enabled is true but rootfs/ is missing")
-        lines += ["# Theming assets", "COPY rootfs/ /", ""]
+        lines += [
+            "# Theming assets + systemd user service + dconf defaults",
+            "COPY rootfs/ /",
+            "RUN dconf update",
+            "RUN chmod 0755 /usr/bin/wallpaper-theme-sync",
+            "",
+        ]
 
     lines += [
         "# Clean up package/font caches and validate the bootc image",

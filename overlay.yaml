@@ -101,6 +101,5 @@ flatpaks:
   install: []
 
 theming:
-  # Milestone 2: port GTK3/4 + Qt5/6 + Flatpak wallpaper-accent/folder-icons
-  # theming service into the image.
-  enabled: false
+  # GTK3/4 + Qt5/6 + Flatpak wallpaper-accent/folder-icons/Files-icon sync service.
+  enabled: true
