@@ -31,6 +31,9 @@ podman pull "$IMAGE_REF"
 echo "Building interactive anaconda-iso into $OUT ..."
 podman run --rm --privileged \
   --security-opt label=type:unconfined_t \
+  --security-opt seccomp=unconfined \
+  --security-opt apparmor=unconfined \
+  --cap-add=ALL \
   --network host \
   -v "$CONFIG:/config.toml:ro" \
   -v "$OUT:/output:Z" \
