@@ -1,0 +1,10 @@
+# Local build outputs
+build/
+*.iso
+*.qcow2
+*.raw
+
+# Python / editors
+__pycache__/
+*.pyc
+.venv/
