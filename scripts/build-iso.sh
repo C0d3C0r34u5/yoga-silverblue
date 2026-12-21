@@ -29,6 +29,7 @@ echo "Pulling image $IMAGE_REF ..."
 podman pull "$IMAGE_REF"
 
 echo "Building interactive anaconda-iso into $OUT ..."
+rc=0
 podman run --rm --privileged \
   --security-opt label=type:unconfined_t \
   --security-opt seccomp=unconfined \
@@ -41,7 +42,16 @@ podman run --rm --privileged \
     --type anaconda-iso \
     --rootfs btrfs \
     --output /output \
-    --chown "$CHOWN_SPEC"
+    --chown "$CHOWN_SPEC" || rc=$?
+
+if [ "$rc" -ne 0 ]; then
+  if [ -f "$OUT/bootiso/install.iso" ]; then
+    echo "warning: podman exited $rc during container cleanup, but install.iso was produced; continuing." >&2
+  else
+    echo "error: podman run failed with exit code $rc and no ISO was produced." >&2
+    exit "$rc"
+  fi
+fi
 
 chown -R "$CHOWN_SPEC" "$OUT" 2>/dev/null || true
 ls -lh "$OUT/bootiso/install.iso"
