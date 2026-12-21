@@ -57,6 +57,12 @@ jobs:
           fi
           sudo podman info --format '{{.Store.GraphDriverName}} {{.Host.Security.Rootless}}'
 
+      - name: Test privileged container mount
+        run: |
+          sudo podman run --rm --privileged --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
+            docker.io/library/alpine:latest sh -c \
+            'mkdir -p /tmp/m && mount -t tmpfs tmpfs /tmp/m && echo MOUNT_OK; grep CapEff /proc/self/status'
+
       - name: Build interactive installer ISO
         env:
           IMAGE_REF: ghcr.io/c0d3c0r34u5/yoga-silverblue:45
