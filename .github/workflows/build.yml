@@ -1,6 +1,9 @@
 name: Build image
 
 on:
+  schedule:
+    # Daily rebuild picks up Fedora Silverblue base, RPM and Chrome updates.
+    - cron: "17 4 * * *"
   push:
     branches: [main]
     paths:

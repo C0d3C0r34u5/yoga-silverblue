@@ -89,8 +89,22 @@ overlay-dnf remove htop               # remove from overlay install list
 overlay-dnf remove gnome-boxes        # mark a base package for removal
 overlay-dnf restore gnome-boxes       # undo a base package removal
 overlay-dnf status                    # repo/git/bootc status
-overlay-dnf update                    # local build (dev) or stage bootc update
+overlay-dnf check-update              # check pinned apps for newer upstream releases
+overlay-dnf upgrade                   # update pinned apps in overlay.yaml to latest
+overlay-dnf upgrade --dry-run         # preview pinned-app updates only
+overlay-dnf update                    # local build (dev) or stage bootc image update
 ```
+
+`check-update` checks the pinned GitHub-release apps (`opencode`, `nerd_font`) for
+newer releases and prints their latest version/URL/SHA256. RPMs, Chrome and the
+Silverblue base image are not version-pinned in `overlay.yaml`; they pick up
+updates automatically on the next image rebuild. `upgrade` updates the
+version/URL/SHA256 fields in `overlay.yaml` for any pinned app that has a newer
+release, then follows the normal edit/build/push flow.
+
+The GitHub Actions workflow runs on pushes, manual dispatch, and a daily schedule
+(`17 4 * * *` UTC), so base, RPM and Chrome updates are rebuilt and published
+automatically.
 
 - If a package is in `packages.install`, `remove` removes it from the overlay list.
 - If it is not in the overlay list, `remove` checks the running system and adds it
