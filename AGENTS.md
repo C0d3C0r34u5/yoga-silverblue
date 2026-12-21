@@ -1,0 +1,242 @@
+# AGENTS.md — context for AI coding agents (OpenCode)
+
+> This file is the project memory/context. If you are an AI agent starting in a
+> fresh checkout, read this first, then `README.md` and `overlay.yaml`.
+
+## Project
+
+Custom, personal **Fedora Silverblue 45 (bootc)** image for a **Lenovo Yoga Pro 14
+ASP9**:
+
+- CPU: AMD Ryzen AI 9 365 (Strix Point)
+- GPU: Radeon 880M (integrated)
+- RAM: 32 GB
+- Disk: 1 TB NVMe (LUKS encrypted)
+- Target desktop: GNOME 51 (Wayland)
+
+The goal is a reproducible hybrid immutable desktop: packages are managed
+declaratively in `overlay.yaml`; the repo builds an OCI bootc image, published
+publicly to GHCR, and installed/updated via bootc.
+
+- Public GitHub repo: https://github.com/C0d3C0r34u5/yoga-silverblue
+- Public image: `ghcr.io/c0d3c0r34u5/yoga-silverblue:45`
+- GitHub owner: `C0d3C0r34u5`
+- Local workstation checkout (dev machine): `~/Projects/yoga-silverblue`
+
+## User preferences / working style
+
+- Wants to learn as we build; explain commands/concepts in plain language.
+- Do not make surprising destructive changes; explain before large changes.
+- Laptop LUKS encryption is important; installer must keep optional LUKS.
+- Repo and GHCR image are public (no secrets in repo).
+
+## Decisions locked in
+
+1. **Hybrid/dnf model: A + C**
+   - A: `dnf` runs at image build time inside the Containerfile, driven by
+     `overlay.yaml`.
+   - C: `overlay-dnf` host helper edits `overlay.yaml`, validates, rebuilds, and
+     integrates with `bootc upgrade` on the installed system.
+2. **AMD extras:** desktop/media acceleration only (no ROCm/NPU for v1).
+3. **Repo/image name:** `yoga-silverblue`, public GitHub + public GHCR.
+4. **Chrome:** Google Chrome stable via Google RPM repo baked into image.
+5. **OpenCode:** system-wide CLI, pinned GitHub release (`v2.6.6` at time of
+   writing), installed at `/usr/bin/opencode`, SHA256 verified.
+6. **Neovim/LazyVim:** Neovim + ripgrep/fd-find/lazygit/gcc/make/unzip in image;
+   JetBrainsMono Nerd Font pinned in `/usr/share/fonts/JetBrainsMonoNerdFont`;
+   LazyVim starter copied to `/etc/skel/.config/nvim`; Ptyxis default dconf set
+   to `JetBrainsMono Nerd Font Mono 11`.
+7. **Removals:** Firefox + firefox-langpacks removed. GNOME Boxes and LibreOffice
+   are NOT in Silverblue 45 base, so they are listed in `packages.remove` but
+   skipped harmlessly by the build.
+8. **GNOME apps added:** gnome-text-editor, gnome-calculator, gnome-calendar,
+   gnome-clocks, gnome-weather, gnome-contacts, loupe, papers, gnome-tweaks.
+9. **Extensions carried over from workstation:** AppIndicator
+   (`appindicatorsupport@rgcjonas.gmail.com`), ArcMenu (`arcmenu@arcmenu.com`),
+   Caffeine (`caffeine@patapon.info`), Dash to Panel
+   (`dash-to-panel@jderose9.github.com`), GSConnect
+   (`gsconnect@andyholmes.github.io`), plus Fedora background-logo. Copied into
+   `extensions/gnome-shell/`, installed system-wide and enabled via
+   `/etc/dconf/db/distro.d/00-yoga-extensions`.
+10. **Flatpaks:** Flathub remote baked in; no flatpaks preinstalled yet.
+11. **Installer:** `bootc-image-builder` interactive Anaconda installer ISO with
+    optional LUKS. NOT BUILT YET (Milestone 3 remaining).
+12. **Secure Boot:** custom image is unsigned by Fedora; will need Secure Boot
+    disabled or custom signing (not decided/done).
+13. **Theming:** port of the wallpaper-accent/GTK/Qt/Flatpak/folder-icon/Files
+    app icon sync system is complete and verified in the VM.
+
+## Repo layout
+
+```
+overlay.yaml                     # single source of truth (edit this, not build/Containerfile)
+scripts/render_containerfile.py  # overlay.yaml + repo options -> build/Containerfile
+scripts/build.sh                 # render + rootless podman build -> localhost/yoga-silverblue:dev
+scripts/overlay-dnf              # package manager-like helper editing overlay.yaml
+rootfs/                          # copied to / inside image (theming service, env, systemd, dconf)
+files/skel/.config/nvim/         # LazyVim starter -> /etc/skel
+files/etc/dconf/...              # enabled extensions dconf
+extensions/gnome-shell/          # 5 copied GNOME extensions
+.github/workflows/build.yml      # CI: build/push image -> ghcr.io/c0d3c0r34u5/yoga-silverblue:45
+build/                           # ignored local build output/VM artifacts
+AGENTS.md                        # this file
+```
+
+## How things work
+
+### Build
+
+```bash
+cd ~/Projects/yoga-silverblue
+./scripts/build.sh          # renders build/Containerfile + rootless podman build
+```
+
+Host requirements: Fedora 45 Workstation, rootless Podman 6.2.1, Python 3 with
+PyYAML, kernel 7.3.9-300.fc45.x86_64. Verified container pull/run/build works on
+this kernel. Host `kernel-devel-7.3.9-300.fc45` installed; `kernel-headers` is
+7.3.3 because that is the latest package Fedora ships (userspace headers).
+
+### overlay.yaml sections
+
+- `image`: base `quay.io/fedora/fedora-silverblue:45`, public GHCR registry/tag.
+- `repos`: RPM Fusion free + nonfree, Google Chrome repo.
+- `packages.remove` / `packages.install`: RPM lists.
+- `apps.chrome` / `apps.opencode` / `apps.nerd_font` / `apps.lazyvim`:
+  non-RPM managed components with pinned versions/URLs/SHA256.
+- `extensions.enabled`: system GNOME extensions.
+- `flatpaks.remotes`: `flathub`; `flatpaks.install` currently empty (not implemented).
+- `theming.enabled`: copies `rootfs/` and runs `dconf update`.
+
+### overlay-dnf helper
+
+Located at `scripts/overlay-dnf`, also baked to `/usr/bin/overlay-dnf`.
+
+```bash
+overlay-dnf list [--json]
+overlay-dnf status
+overlay-dnf install <pkg>... [--dry-run] [--no-build] [--push] [--force]
+overlay-dnf remove <pkg>...  [--dry-run] [--no-build] [--push] [--force]
+overlay-dnf restore <pkg>... [--dry-run] [--no-build] [--push]
+overlay-dnf check-update [--json]
+overlay-dnf upgrade [--dry-run] [--no-build] [--push]
+overlay-dnf update [--apply] [--force]
+```
+
+- Edits `overlay.yaml` line-by-line preserving comments/formatting; validates YAML.
+- `remove`: if in `packages.install` -> removes from overlay list; else if installed
+  on running system -> adds to `packages.remove`; special apps
+  (`google-chrome-stable`, `opencode`, `lazyvim`, `nerd-font`) rejected with guidance.
+- `check-update`: checks GitHub latest releases for `opencode`
+  (`anomalyco/opencode`) and `nerd_font` (`ryanoasis/nerd-fonts`), prints
+  current/latest. Uses GitHub API asset `browser_download_url` + `digest` (no download).
+- `upgrade`: updates pinned `version`, `url`, `sha256` fields in `overlay.yaml`
+  for newer releases.
+- `update`: dev host -> local `scripts/build.sh`; bootc host -> `pkexec bootc
+  upgrade` (add `--apply` to reboot immediately). Does not edit overlay.yaml.
+- On dev host install/remove/upgrade rebuild local image by default unless
+  `--no-build`; on bootc host they edit overlay.yaml and print commit/push +
+  update instructions (`--push` commits and pushes).
+
+### CI / updates
+
+- `.github/workflows/build.yml` triggers on pushes to `main` (paths under
+  overlay/scripts/files/extensions/rootfs/workflow), `workflow_dispatch`, and
+  daily schedule `17 4 * * *` UTC.
+- Builds rootless with `redhat-actions/buildah-build@v2` + `push-to-registry@v2`
+  on `ubuntu-latest`; pushes tags `45` and commit SHA to
+  `ghcr.io/c0d3c0r34u5/yoga-silverblue`. Verified run `50795621579` succeeded
+  and image is publicly pullable without creds.
+- Actions logs deprecation warnings for v2 actions / Node 20 -> v24; can bump to
+  `redhat-actions/*@v3` later.
+- Base/RPM/Chrome updates are picked up on every scheduled/manual/push rebuild;
+  pinned OpenCode/Nerd Font require `overlay-dnf upgrade` + commit/push.
+
+### Theming subsystem (ported from Workstation)
+
+- `rootfs/usr/bin/wallpaper-theme-sync`: systemd user daemon watching
+  `org.gnome.desktop.interface` color-scheme/accent and background picture URIs.
+  - Extracts dominant vivid color via OKLCH from active day/night wallpaper,
+    maps to nearest GNOME accent preset (`blue/teal/green/yellow/orange/red/pink/purple/slate`).
+  - Uses Pillow first, then GdkPixbuf/glycin fallback for HEIC/AVIF/JXL, then
+    ImageMagick. First-time JXL decode can take a few seconds; cached in
+    `~/.cache/wallpaper-theme-sync/accent-cache.json`.
+  - Sets `accent-color`, `gtk-theme` (`adw-gtk3` / `adw-gtk3-dark`), `icon-theme`
+    (`Wallpaper-Folders-<accent>-v2`, generated from Adwaita folder icons +
+    recolored `org.gnome.Nautilus.svg`).
+  - Writes `~/.config/gtk-3.0/{gtk.css,gtk-dark.css,settings.ini}`,
+    `~/.config/gtk-4.0/{gtk.css,settings.ini}`.
+  - Writes Qt schemes to `~/.config/{qt6ct,qt5ct}/colors/Wallpaper.conf` and
+    configs; uses native distro `qt5ct`/`qt6ct` packages; env
+    `/etc/environment.d/90-wallpaper-theming.conf` (`QT_QPA_PLATFORMTHEME=qt5ct`).
+  - Copies `/usr/share/themes/adw-gtk3{,-dark}` to `~/.themes` and applies
+    `flatpak override --user --filesystem=~/.themes:ro`; writes per-app
+    `~/.var/app/<id>/config/gtk-3.0/settings.ini` for GTK3 flatpaks.
+- systemd user unit: `rootfs/usr/lib/systemd/user/wallpaper-theme-sync.service`,
+  enabled globally via symlink
+  `rootfs/etc/systemd/user/default.target.wants/wallpaper-theme-sync.service`.
+- dconf distro defaults:
+  - `files/etc/dconf/db/distro.d/00-yoga-extensions` (extensions)
+  - `rootfs/etc/dconf/db/distro.d/10-yoga-theming` (Ptyxis font)
+- Verified in QEMU VM via SSH: service active; light/day -> adw-gtk3/yellow/
+  `Wallpaper-Folders-yellow-v2`; dark/night -> adw-gtk3-dark/blue/
+  `Wallpaper-Folders-blue-v2`; Qt configs, ~/.themes, flatpak override generated.
+
+## Important gotchas encountered
+
+- **Chrome RPM `/opt` error:** Silverblue base has `/opt -> var/opt` and
+  `/var/opt` doesn't exist in image; Chrome RPM fails unpacking. Fix in
+  renderer: `RUN rm -f /opt && mkdir -p /opt` before `dnf install google-chrome-stable`.
+- **`/usr/local` symlink:** `/usr/local -> ../var/usrlocal` is missing in base
+  container; install custom binaries under `/usr/bin` (OpenCode is `/usr/bin/opencode`).
+- **RPM Fusion ffmpeg conflict:** base has `ffmpeg-free`; install full packages
+  with `--allowerasing` to swap `*-free` libs. Exclude `*.i686` via
+  `'--setopt=exclude=*.i686'`.
+- **Skip `mesa-vulkan-drivers-freeworld`:** conflicts with newer Fedora
+  `mesa-vulkan-drivers` and DNF pulled i686; use Fedora RADV + RPM Fusion
+  `mesa-va-drivers-freeworld`. No `mesa-vdpau-drivers-freeworld` in F45.
+- **bootc lint:** clean `/var/cache/{libdnf5,dnf,fontconfig,ldconfig}`,
+  `/var/lib/dnf`, `/var/log/dnf*`, `/run/dnf`, `/tmp/*` before
+  `bootc container lint`; do not `rm -rf /run/*` (busy `/run/secrets`,
+  `/run/systemd/resolve`). Current build passes 14 checks.
+- **Rootless bootc-image-builder refuses:** must run rootful via `pkexec`.
+  With rootless local image, push to a local registry first:
+  ```bash
+  podman run -d --name yoga-registry -p 127.0.0.1:5000:5000 docker.io/library/registry:2
+  podman tag localhost/yoga-silverblue:dev localhost:5000/yoga-silverblue:dev
+  podman push --tls-verify=false localhost:5000/yoga-silverblue:dev
+  pkexec bash -c 'podman pull --tls-verify=false localhost:5000/yoga-silverblue:dev; podman run --rm --privileged --security-opt label=type:unconfined_t --network host -v /home/brett/Projects/yoga-silverblue/build/qcow2:/output:Z -v /var/lib/containers/storage:/var/lib/containers/storage quay.io/centos-bootc/bootc-image-builder:latest build localhost:5000/yoga-silverblue:dev --type qcow2 --rootfs btrfs --output /output --chown 1000:1000'
+  ```
+  Must pass `--rootfs btrfs` (default failed: `missing required info: DefaultRootFs`).
+  Also `pkexec` pops a GUI password dialog; user can type sudo password.
+- **QEMU boot test:** booted qcow2 with QEMU 11.1.3, KVM, OVMF (`/usr/share/edk2/ovmf/OVMF_CODE.fd` + copy of `OVMF_VARS.fd`), `-vga virtio -display none -monitor unix:...`; screendump via monitor socket, convert PPM with ImageMagick; serial log shows full boot because Image Builder adds `console=tty0 console=ttyS0`. First boot reaches GNOME Initial Setup; test image with temporary user + GDM autologin + sshd reaches GNOME desktop and allows SSH theming checks. Temporary test identity must never go into repo/final image.
+- **GNOME Software:** included in base (`gnome-software-51.1`, `gnome-software-rpm-ostree`, plugins flatpak/rpm-ostree/fwupd/dnf5; rpm-ostree + bootc + fwupd present). Flathub remote file baked. Not yet opened/tested inside VM; expected to manage Flatpaks, OS updates, firmware; not arbitrary host RPM installs.
+
+## Current status / milestones
+
+- Milestone 1 (image with packages/apps/extensions): **done**, boots in QEMU VM.
+- Milestone 2 (theming port): **done**, verified in VM light/dark + day/night accent.
+- Milestone 3 (automation + installer):
+  - GitHub Actions image build/push: **done** (public GHCR image).
+  - Daily scheduled rebuild: **done** (`17 4 * * *` UTC).
+  - `overlay-dnf` with list/install/remove/restore/status/update/check-update/upgrade: **done**.
+  - Installer ISO via `bootc-image-builder`: **NOT DONE YET**.
+  - GitHub Actions ISO release artifact: **NOT DONE YET**.
+  - Full QEMU install-from-ISO test incl. LUKS: **NOT DONE YET**.
+  - Verify GNOME Software updates/flatpak install in VM: **NOT DONE YET**.
+
+## Next recommended steps
+
+1. Build installer ISO from published image with `bootc-image-builder`; test types
+   `anaconda-iso` / `bootc-installer` to confirm normal interactive Anaconda
+   experience with embedded custom image and optional LUKS. Rootful via pkexec,
+   `--rootfs btrfs`, output to `build/iso`.
+2. Add ISO build to GitHub Actions (separate workflow or job), upload ISO/checksum
+   as release/artifact; watch runner privileges/disk/time.
+3. Boot ISO in QEMU, install to virtual disk with LUKS, boot installed system,
+   verify theming service, extensions, apps, GNOME Software, overlays.
+4. Test GNOME Software: Flatpak install from Flathub, Updates page behavior with
+   bootc/rpm-ostree, firmware page; document fallback `bootc upgrade`.
+5. Test `overlay-dnf` on the installed bootc VM (`list`, `status`, `update`).
+6. Consider bumping deprecated actions (`buildah-build@v3`, `push-to-registry@v3`).
+7. Optional later: `overlay-dnf` local deploy via rootful build + `bootc switch
+   --transport containers-storage`; automated OpenCode pin updates; Secure Boot signing.
