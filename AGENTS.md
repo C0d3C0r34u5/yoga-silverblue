@@ -235,8 +235,8 @@ overlay-dnf update [--apply] [--force]
   - Extension Manager Flatpak preinstall declaration + custom `flatpak-preinstall.service`: **done**; verified in booted VM — service ran on first boot, installed `org.gnome.Platform/51` runtimes + `com.mattjakeman.ExtensionManager 0.7.0` from Flathub (took ~1m30s on VM network), desktop file exported, service exited 0.
   - Interactive installer ISO (`anaconda-iso` + `files/iso-config.toml`, built via `scripts/build-iso.sh`): **built and booted in QEMU**; reached interactive Anaconda Installation Summary and confirmed storage spoke has "Encrypt my data" LUKS checkbox. Output `build/iso-interactive/bootiso/install.iso` (~4.6 GB).
   - GitHub Actions ISO release artifact: **NOT DONE YET**.
-  - Full QEMU install-from-ISO test incl. LUKS: **NOT DONE YET** (installer interactive UI verified only; no full install performed yet).
-  - Verify GNOME Software updates/flatpak install in VM: **NOT DONE YET**.
+  - Full QEMU install-from-ISO incl. LUKS: **DONE**. Booted interactive ISO, selected "Encrypt my data" with passphrase, created admin user `brett`, installed to 30G virtio disk, rebooted without ISO; LUKS prompt appeared and unlocked; GDM login worked; GNOME desktop loaded with dash-to-panel/ArcMenu, gold/yellow wallpaper-derived folder/Files icons, theming service active, Extension Manager already preinstalled (flatpak list shows com.mattjakeman.ExtensionManager 0.7.0 system), GNOME Software launched with Installed/Explore/Updates pages (Updates: "Up to Date, Last checked: Just now"; Installed lists Extension Manager + our added system apps). Test credentials were VM-only, never in repo/image.
+  - Verify GNOME Software: **partially done** — launches, shows Flathub/Explore content, Installed page lists Flatpak + system apps, Updates check works and reports Up to Date. Did not click through an actual GUI Flatpak install; `flatpak preinstall` and `flatpak list` verified. Third-party repo prompt can appear; Flathub remote itself is already configured.
 
 ## Next recommended steps
 

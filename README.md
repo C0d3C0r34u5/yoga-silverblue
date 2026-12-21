@@ -30,7 +30,9 @@ while letting packages be managed declaratively through `overlay.yaml`.
 
 - [x] Interactive installer ISO built with `bootc-image-builder` + `files/iso-config.toml`
       (booted in QEMU; Anaconda Installation Summary and storage LUKS checkbox verified)
-- [ ] Full QEMU install from ISO including LUKS + first boot verification
+- [x] Full QEMU install from ISO including LUKS + first boot verification
+      (installed to virtual disk with LUKS passphrase, unlocked at boot, logged into GNOME,
+      verified theming service, extensions, Extension Manager flatpak, and GNOME Software)
 - [x] GitHub Actions image build/push to GHCR (public image at
       `ghcr.io/c0d3c0r34u5/yoga-silverblue:45`)
 - [x] `overlay-dnf` helper (`list`, `install`, `remove`, `restore`, `status`, `check-update`, `upgrade`, `update`)
