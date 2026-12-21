@@ -17,13 +17,14 @@ while letting packages be managed declaratively through `overlay.yaml`.
 - [x] Google Chrome stable, OpenCode CLI, Neovim + LazyVim starter, Nerd Font
 - [x] GNOME desktop apps and current workstation extensions
 - [x] Flathub remote configured (no Flatpaks preinstalled)
-- [ ] Boot the built image in QEMU/KVM
+- [x] Boot the built image in QEMU/KVM (GNOME desktop reached)
 
 **Milestone 2 — theming port**
 
-- [ ] Port the wallpaper-derived accent color, folder/Files icon recoloring,
+- [x] Port the wallpaper-derived accent color, folder/Files icon recoloring,
       GTK3/GTK4 CSS, Qt5/Qt6 palettes, Flatpak theming and systemd user service
-      into the image
+      into the image (verified in the QEMU VM: light/dark toggle, day/night
+      accent switching, generated icon themes and Qt palettes)
 
 **Milestone 3 — installer ISO + automation**
 
