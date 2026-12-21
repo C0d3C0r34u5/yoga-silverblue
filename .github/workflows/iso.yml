@@ -22,32 +22,20 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Free disk space
-        run: |
-          sudo rm -rf \
-            /usr/share/dotnet \
-            /usr/local/lib/android \
-            /opt/ghc \
-            /opt/hostedtoolcache/CodeQL \
-            /usr/local/share/boost \
-            "$AGENT_TOOLSDIRECTORY" \
-            /usr/share/swift \
-            /usr/lib/jvm \
-            /usr/local/lib/node_modules \
-            /var/lib/docker \
-            /var/lib/containerd
-          sudo apt-get clean
-          df -h /
-
       - name: Install podman
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq podman sqlite3
           podman --version
+          df -h / /mnt
 
       - name: Configure rootful podman overlay storage
         run: |
           # Work around containers/podman#21683 on Ubuntu runners.
+          # Also put container storage and build image temp on /mnt (large disk).
+          sudo mkdir -p /mnt/containers-storage
+          sudo mkdir -p /var/lib/containers/storage
+          sudo mount --bind /mnt/containers-storage /var/lib/containers/storage
           sudo mkdir -p /etc/containers
           printf '[storage]\ndriver = "overlay"\nrunroot = "/run/containers/storage"\ngraphroot = "/var/lib/containers/storage"\n' \
             | sudo tee /etc/containers/storage.conf
@@ -61,7 +49,12 @@ jobs:
         run: |
           sudo podman run --rm --privileged --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
             docker.io/library/alpine:latest sh -c \
-            'mkdir -p /tmp/m && mount -t tmpfs tmpfs /tmp/m && echo MOUNT_OK; grep CapEff /proc/self/status'
+            'set -ex; mkdir -p /tmp/m /tmp/d; mount -t tmpfs tmpfs /tmp/m; mount --bind /dev /tmp/d; echo MOUNT_OK'
+          sudo podman pull -q quay.io/centos-bootc/bootc-image-builder:latest
+          echo "--- builder exact flags ---"
+          sudo podman run --rm --privileged --security-opt label=type:unconfined_t --security-opt seccomp=unconfined --security-opt apparmor=unconfined --cap-add=ALL --network host --entrypoint /bin/sh quay.io/centos-bootc/bootc-image-builder:latest -c 'set -ex; mkdir -p /run/osbuild/tree/dev; mount --bind /dev /run/osbuild/tree/dev; echo BUILDER_BIND_OK'
+          echo "--- builder no selinux label ---"
+          sudo podman run --rm --privileged --security-opt seccomp=unconfined --security-opt apparmor=unconfined --cap-add=ALL --network host --entrypoint /bin/sh quay.io/centos-bootc/bootc-image-builder:latest -c 'set -ex; mkdir -p /run/osbuild/tree/dev; mount --bind /dev /run/osbuild/tree/dev; echo BUILDER_BIND_NO_LABEL_OK'
 
       - name: Build interactive installer ISO
         env:
