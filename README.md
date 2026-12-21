@@ -81,7 +81,7 @@ Edit `overlay.yaml`, then rebuild:
   `libavcodec-freeworld`, `gstreamer1-plugins-bad-freeworld`, `gstreamer1-plugins-ugly`,
   `gstreamer1-plugin-openh264`, `mesa-va-drivers-freeworld`, `libva-utils`, `vulkan-tools`
 - **Apps:** Google Chrome stable (Google RPM repo), OpenCode CLI `v2.6.6` (pinned,
-  checksum-verified), JetBrainsMono Nerd Font `v3.5.1`
+  checksum-verified, installed at `/usr/bin/opencode`), JetBrainsMono Nerd Font `v3.5.1`
 - **Neovim/LazyVim:** starter config in `/etc/skel/.config/nvim` with
   `vim.g.have_nerd_font = true`; first launch downloads plugins from `lazy-lock.json`
 - **Extensions enabled system-wide:** AppIndicator, ArcMenu, Caffeine, Dash to Panel,

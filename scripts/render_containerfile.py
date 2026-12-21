@@ -91,6 +91,9 @@ def render(cfg):
     if chrome_pkg:
         lines += [
             "# Google Chrome stable",
+            "# Fedora Silverblue ships /opt as a symlink to var/opt; recreate it as a",
+            "# real directory so the Chrome RPM can install into /opt/google.",
+            "RUN rm -f /opt && mkdir -p /opt",
             "RUN dnf install -y --setopt=install_weak_deps=False \\",
             "    '--setopt=exclude=*.i686' \\",
             f"    {q(chrome_pkg)}",
@@ -110,7 +113,7 @@ def render(cfg):
             )
         cmd += [
             "    tar -xzf /tmp/opencode.tar.gz -C /tmp opencode; \\",
-            "    install -m 0755 /tmp/opencode /usr/local/bin/opencode; \\",
+            "    install -m 0755 /tmp/opencode /usr/bin/opencode; \\",
             "    rm -f /tmp/opencode /tmp/opencode.tar.gz",
         ]
         lines += ["# OpenCode CLI (pinned)", *cmd, ""]
@@ -179,6 +182,18 @@ def render(cfg):
         if not rootfs.exists():
             raise SystemExit("theming.enabled is true but rootfs/ is missing")
         lines += ["# Theming assets", "COPY rootfs/ /", ""]
+
+    lines += [
+        "# Clean up package/font caches and validate the bootc image",
+        "RUN set -eux; \\",
+        "    dnf clean all || true; \\",
+        "    rm -rf /var/cache/libdnf5 /var/cache/dnf /var/cache/fontconfig \\",
+        "           /var/cache/ldconfig /var/lib/dnf /var/log/dnf* /var/log/hawkey* \\",
+        "           /var/cache/PackageKit; \\",
+        "    rm -rf /run/dnf /tmp/* /tmp/.[!.]* 2>/dev/null || true; \\",
+        "    bootc container lint",
+        "",
+    ]
 
     return "\n".join(lines).rstrip() + "\n"
 
