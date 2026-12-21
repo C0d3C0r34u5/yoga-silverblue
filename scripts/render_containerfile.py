@@ -190,6 +190,13 @@ def render(cfg):
         ]
 
     lines += [
+        "# overlay-dnf helper",
+        "COPY scripts/overlay-dnf /usr/bin/overlay-dnf",
+        "RUN chmod 0755 /usr/bin/overlay-dnf",
+        "",
+    ]
+
+    lines += [
         "# Clean up package/font caches and validate the bootc image",
         "RUN set -eux; \\",
         "    dnf clean all || true; \\",

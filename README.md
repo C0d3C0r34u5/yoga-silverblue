@@ -38,9 +38,12 @@ while letting packages be managed declaratively through `overlay.yaml`.
 overlay.yaml                     # single source of truth for image contents
 scripts/render_containerfile.py  # overlay.yaml -> build/Containerfile
 scripts/build.sh                 # render + podman build
+scripts/overlay-dnf              # list/install/remove/restore packages via overlay.yaml
+rootfs/                          # files copied into the image (theming service, env, systemd)
 files/skel/                      # copied to /etc/skel (Neovim/LazyVim starter, ...)
 files/etc/dconf/...              # system dconf defaults (enabled extensions)
 extensions/gnome-shell/          # GNOME extensions baked system-wide
+.github/workflows/build.yml      # builds and pushes the image to GHCR
 build/                           # generated/ignored build outputs
 ```
 
@@ -67,7 +70,35 @@ Edit `overlay.yaml`, then rebuild:
 - `repos`: enable RPM Fusion free/nonfree and Google Chrome repo
 - `apps`: pinned OpenCode, Nerd Font, Chrome and LazyVim toggles
 - `extensions.enabled`: GNOME Shell extensions copied from `extensions/gnome-shell/`
-- `theming.enabled`: milestone 2 toggle
+- `theming.enabled`: theming service/rootfs toggle
+
+### overlay-dnf helper
+
+`scripts/overlay-dnf` (also installed in the image at `/usr/bin/overlay-dnf`)
+edits `overlay.yaml` while preserving its comments and formatting:
+
+```bash
+overlay-dnf list                      # show overlay packages + installed state
+overlay-dnf list --json               # machine-readable
+overlay-dnf install htop              # add to packages.install
+overlay-dnf install htop --dry-run    # preview diff only
+overlay-dnf install htop --no-build   # edit only, skip build
+overlay-dnf remove htop               # remove from overlay install list
+overlay-dnf remove gnome-boxes        # mark a base package for removal
+overlay-dnf restore gnome-boxes       # undo a base package removal
+overlay-dnf status                    # repo/git/bootc status
+overlay-dnf update                    # local build (dev) or stage bootc update
+```
+
+- If a package is in `packages.install`, `remove` removes it from the overlay list.
+- If it is not in the overlay list, `remove` checks the running system and adds it
+  to `packages.remove`.
+- Special apps (Chrome, OpenCode, Nerd Font, LazyVim) are managed in the `apps:`
+  section of `overlay.yaml`; `overlay-dnf` rejects them as package names.
+- On this Workstation, `install`/`remove` rebuild the local image by default
+  (`--no-build` skips that). On a bootc Silverblue host, they edit `overlay.yaml`,
+  then you commit/push (or use `--push`), let GitHub Actions publish, and run
+  `overlay-dnf update` to stage the update via `bootc upgrade`.
 
 ## What's baked in so far
 

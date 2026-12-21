@@ -1,0 +1,571 @@
+#!/usr/bin/python3
+"""overlay-dnf - manage packages in yoga-silverblue's overlay.yaml.
+
+This is a convenience wrapper around editing overlay.yaml and rebuilding the
+image. The overlay file remains the single source of truth.
+"""
+
+import argparse
+import difflib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import yaml
+
+SPECIAL_PACKAGES = {
+    "google-chrome-stable": "apps.chrome",
+    "chrome": "apps.chrome",
+    "opencode": "apps.opencode",
+    "lazyvim": "apps.lazyvim",
+    "nerd-font": "apps.nerd_font",
+    "nerd_font": "apps.nerd_font",
+}
+
+PKG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9+._:@-]*$")
+
+
+def fail(msg, code=1):
+    print(f"overlay-dnf: {msg}", file=sys.stderr)
+    return code
+
+
+def find_repo(explicit=None):
+    candidates = []
+    if explicit:
+        candidates.append(Path(explicit))
+    env = os.environ.get("YOGA_REPO")
+    if env:
+        candidates.append(Path(env))
+    candidates.append(Path.cwd())
+    # When running scripts/overlay-dnf from a checkout
+    candidates.append(Path(__file__).resolve().parent.parent)
+    candidates += [
+        Path.home() / "Projects" / "yoga-silverblue",
+        Path.home() / "yoga-silverblue",
+    ]
+    seen = set()
+    for c in candidates:
+        try:
+            r = c.expanduser().resolve()
+        except Exception:
+            continue
+        if r in seen:
+            continue
+        seen.add(r)
+        if (r / "overlay.yaml").is_file():
+            return r
+    return None
+
+
+def load_overlay(repo):
+    try:
+        cfg = yaml.safe_load((repo / "overlay.yaml").read_text())
+    except Exception as exc:
+        raise SystemExit(f"cannot parse {repo / 'overlay.yaml'}: {exc}")
+    if not isinstance(cfg, dict):
+        raise SystemExit("overlay.yaml is not a mapping")
+    return cfg
+
+
+def is_bootc_system():
+    return Path("/run/ostree-booted").exists() and bool(shutil.which("bootc"))
+
+
+def running_description():
+    try:
+        release = {}
+        for line in Path("/etc/os-release").read_text().splitlines():
+            if "=" in line:
+                k, v = line.split("=", 1)
+                release[k] = v.strip('"')
+        return release.get("PRETTY_NAME", "unknown")
+    except Exception:
+        return "unknown"
+
+
+def rpm_installed(pkg):
+    return subprocess.run(
+        ["rpm", "-q", "--quiet", pkg],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    ).returncode == 0
+
+
+def find_list_block(lines, key):
+    """Locate packages.<key> list block.
+
+    Returns (key_line_index, items[(line_index, package)], insert_index).
+    Preserves comments and formatting by editing lines directly.
+    """
+    in_packages = False
+    for i, line in enumerate(lines):
+        s = line.strip()
+        if not s or s.startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        if indent == 0:
+            in_packages = s == "packages:"
+            continue
+        if in_packages and indent == 2 and re.match(rf"^{re.escape(key)}\s*:", s):
+            items = []
+            last_item = None
+            j = i + 1
+            while j < len(lines):
+                l = lines[j]
+                ss = l.strip()
+                if not ss or ss.startswith("#"):
+                    j += 1
+                    continue
+                lindent = len(l) - len(l.lstrip(" "))
+                if lindent <= indent:
+                    break
+                if lindent == indent + 2 and ss.startswith("- "):
+                    item = ss[2:].split("#", 1)[0].strip().strip("'\"")
+                    items.append((j, item))
+                    last_item = j
+                j += 1
+            insert_at = (last_item + 1) if last_item is not None else (i + 1)
+            return i, items, insert_at
+    raise SystemExit(f"could not find packages.{key} in overlay.yaml")
+
+
+def add_package_line(lines, key, pkg):
+    key_i, items, insert_at = find_list_block(lines, key)
+    if any(name == pkg for _, name in items):
+        return False
+    indent = "    "
+    if items:
+        first_line = lines[items[0][0]]
+        indent = first_line[: len(first_line) - len(first_line.lstrip(" "))]
+    lines.insert(insert_at, f"{indent}- {pkg}\n")
+    return True
+
+
+def remove_package_lines(lines, key, pkg):
+    _, items, _ = find_list_block(lines, key)
+    to_remove = [idx for idx, name in items if name == pkg]
+    if not to_remove:
+        return False
+    for idx in reversed(to_remove):
+        del lines[idx]
+    return True
+
+
+def validate_lines(lines):
+    text = "".join(lines)
+    try:
+        cfg = yaml.safe_load(text)
+    except Exception as exc:
+        raise SystemExit(f"resulting overlay.yaml is invalid: {exc}")
+    if not isinstance(cfg, dict):
+        raise SystemExit("resulting overlay.yaml is not a mapping")
+    return cfg
+
+
+def write_lines(repo, lines):
+    text = "".join(lines)
+    validate_lines(lines)
+    path = repo / "overlay.yaml"
+    tmp = path.with_suffix(".yaml.tmp")
+    tmp.write_text(text)
+    os.replace(tmp, path)
+
+
+def show_diff(repo, old_lines, new_lines):
+    diff = difflib.unified_diff(
+        old_lines,
+        new_lines,
+        fromfile="overlay.yaml (before)",
+        tofile="overlay.yaml (after)",
+    )
+    out = "".join(diff)
+    if out:
+        print(out, end="")
+        if not out.endswith("\n"):
+            print()
+
+
+def git(repo, *args, check=False):
+    return subprocess.run(["git", "-C", str(repo), *args], check=check)
+
+
+def git_dirty(repo):
+    p = subprocess.run(
+        ["git", "-C", str(repo), "status", "--porcelain", "overlay.yaml"],
+        capture_output=True,
+        text=True,
+    )
+    return bool(p.stdout.strip())
+
+
+def git_push(repo, message):
+    if not (repo / ".git").exists():
+        return fail("not a git repository; cannot --push")
+    subprocess.run(["git", "-C", str(repo), "add", "overlay.yaml"], check=True)
+    if git_dirty(repo):
+        subprocess.run(["git", "-C", str(repo), "commit", "-m", message], check=True)
+    p = subprocess.run(["git", "-C", str(repo), "push"])
+    if p.returncode != 0:
+        return fail("git push failed")
+    print("Pushed overlay.yaml to git. Wait for GitHub Actions to finish, then run: overlay-dnf update")
+    return 0
+
+
+def post_edit(repo, args, message):
+    if args.dry_run:
+        return 0
+    if args.push:
+        rc = git_push(repo, message)
+        if rc != 0:
+            return rc
+    if getattr(args, "no_build", False):
+        print("overlay.yaml updated; skipping build (--no-build).")
+        return 0
+    if is_bootc_system():
+        print(
+            "overlay.yaml updated. On this bootc system:\n"
+            "  1. commit and push overlay.yaml (or re-run with --push)\n"
+            "  2. wait for GitHub Actions to build/push the image\n"
+            "  3. run: overlay-dnf update"
+        )
+        return 0
+    build = repo / "scripts" / "build.sh"
+    if not build.exists():
+        print("overlay.yaml updated; scripts/build.sh not found, build skipped.")
+        return 0
+    print(f"Building image with {build} ...")
+    return subprocess.run([str(build)], cwd=str(repo)).returncode
+
+
+def require_pkg_names(pkgs):
+    bad = [p for p in pkgs if not PKG_RE.match(p)]
+    if bad:
+        raise SystemExit(f"invalid package name(s): {', '.join(bad)}")
+
+
+def reject_special(pkgs):
+    specials = [p for p in pkgs if p in SPECIAL_PACKAGES]
+    if specials:
+        sections = ", ".join(f"{p} -> {SPECIAL_PACKAGES[p]}" for p in specials)
+        raise SystemExit(
+            "special apps are managed in the apps: section of overlay.yaml, not packages lists: "
+            + sections
+        )
+
+
+def cmd_install(args):
+    repo = find_repo(args.repo)
+    if not repo:
+        return fail("could not find overlay.yaml (use --repo or YOGA_REPO)")
+    require_pkg_names(args.packages)
+    reject_special(args.packages)
+    lines = (repo / "overlay.yaml").read_text().splitlines(keepends=True)
+    old = list(lines)
+    changed = False
+    for pkg in args.packages:
+        if any(name == pkg for _, name in find_list_block(lines, "install")[1]):
+            print(f"{pkg}: already in overlay packages.install")
+            continue
+        if remove_package_lines(lines, "remove", pkg):
+            print(f"{pkg}: moved from packages.remove to packages.install")
+        else:
+            print(f"{pkg}: added to packages.install")
+        add_package_line(lines, "install", pkg)
+        changed = True
+    if not changed:
+        return 0
+    validate_lines(lines)
+    show_diff(repo, old, lines)
+    if not args.dry_run:
+        write_lines(repo, lines)
+    return post_edit(repo, args, f"overlay-dnf: install {', '.join(args.packages)}")
+
+
+def cmd_remove(args):
+    repo = find_repo(args.repo)
+    if not repo:
+        return fail("could not find overlay.yaml (use --repo or YOGA_REPO)")
+    require_pkg_names(args.packages)
+    reject_special(args.packages)
+    lines = (repo / "overlay.yaml").read_text().splitlines(keepends=True)
+    old = list(lines)
+    changed = False
+    errors = 0
+    for pkg in args.packages:
+        install_names = {name for _, name in find_list_block(lines, "install")[1]}
+        remove_names = {name for _, name in find_list_block(lines, "remove")[1]}
+        if pkg in install_names:
+            remove_package_lines(lines, "install", pkg)
+            print(f"{pkg}: removed from packages.install (back to base behaviour)")
+            changed = True
+        elif pkg in remove_names:
+            print(f"{pkg}: already marked for removal in packages.remove")
+        elif rpm_installed(pkg) or args.force:
+            add_package_line(lines, "remove", pkg)
+            print(f"{pkg}: added to packages.remove")
+            changed = True
+        else:
+            print(
+                f"{pkg}: not installed on this system and not in overlay packages.install "
+                "(use --force to mark it for removal anyway)",
+                file=sys.stderr,
+            )
+            errors += 1
+    if errors and not changed:
+        return 1
+    if not changed:
+        return 1 if errors else 0
+    validate_lines(lines)
+    show_diff(repo, old, lines)
+    if not args.dry_run:
+        write_lines(repo, lines)
+    rc = post_edit(repo, args, f"overlay-dnf: remove {', '.join(args.packages)}")
+    return rc if rc else (1 if errors else 0)
+
+
+def cmd_restore(args):
+    repo = find_repo(args.repo)
+    if not repo:
+        return fail("could not find overlay.yaml (use --repo or YOGA_REPO)")
+    require_pkg_names(args.packages)
+    reject_special(args.packages)
+    lines = (repo / "overlay.yaml").read_text().splitlines(keepends=True)
+    old = list(lines)
+    changed = False
+    for pkg in args.packages:
+        if remove_package_lines(lines, "remove", pkg):
+            print(f"{pkg}: removed from packages.remove")
+            changed = True
+        elif any(name == pkg for _, name in find_list_block(lines, "install")[1]):
+            print(f"{pkg}: already in packages.install")
+        else:
+            print(f"{pkg}: not in packages.remove", file=sys.stderr)
+    if not changed:
+        return 0
+    validate_lines(lines)
+    show_diff(repo, old, lines)
+    if not args.dry_run:
+        write_lines(repo, lines)
+    return post_edit(repo, args, f"overlay-dnf: restore {', '.join(args.packages)}")
+
+
+def artifact_status(cfg):
+    apps = cfg.get("apps") or {}
+    chrome = apps.get("chrome") or {}
+    opencode = apps.get("opencode") or {}
+    font = apps.get("nerd_font") or {}
+    lazyvim = apps.get("lazyvim") or {}
+    exts = (cfg.get("extensions") or {}).get("enabled") or []
+    theming = (cfg.get("theming") or {}).get("enabled")
+    remotes = (cfg.get("flatpaks") or {}).get("remotes") or []
+    rows = []
+
+    def add(name, enabled, ok, note=""):
+        state = "disabled" if not enabled else ("installed" if ok else "not installed")
+        rows.append((name, state, note))
+
+    add(
+        chrome.get("package", "google-chrome-stable"),
+        bool(chrome.get("enabled")),
+        rpm_installed(chrome.get("package", "google-chrome-stable")),
+    )
+    add(
+        f"opencode {opencode.get('version', '')}".strip(),
+        bool(opencode.get("enabled")),
+        Path("/usr/bin/opencode").exists(),
+    )
+    add(
+        f"nerd font {font.get('version', '')}".strip(),
+        bool(font.get("enabled")),
+        Path("/usr/share/fonts/JetBrainsMonoNerdFont").is_dir(),
+    )
+    add(
+        "LazyVim starter",
+        bool(lazyvim.get("enabled")),
+        Path("/etc/skel/.config/nvim/init.lua").exists(),
+    )
+    for ext in exts:
+        add(f"extension {ext}", True, (Path("/usr/share/gnome-shell/extensions") / ext).is_dir())
+    add("theming service", bool(theming), Path("/usr/bin/wallpaper-theme-sync").exists())
+    for remote in remotes:
+        if remote == "flathub":
+            add("Flathub remote", True, Path("/etc/flatpak/remotes.d/flathub.flatpakrepo").exists())
+        else:
+            add(f"flatpak remote {remote}", True, False)
+    return rows
+
+
+def cmd_list(args):
+    repo = find_repo(args.repo)
+    if not repo:
+        return fail("could not find overlay.yaml (use --repo or YOGA_REPO)")
+    cfg = load_overlay(repo)
+    pkgs = cfg.get("packages") or {}
+    install = pkgs.get("install") or []
+    remove = pkgs.get("remove") or []
+
+    if args.json:
+        data = {
+            "repo": str(repo),
+            "bootc_system": is_bootc_system(),
+            "running": running_description(),
+            "packages": {
+                "install": [
+                    {"name": p, "installed": rpm_installed(p)} for p in install
+                ],
+                "remove": [
+                    {"name": p, "installed": rpm_installed(p)} for p in remove
+                ],
+            },
+            "managed": [
+                {"name": n, "state": s, "note": note}
+                for n, s, note in artifact_status(cfg)
+            ],
+        }
+        print(json.dumps(data, indent=2))
+        return 0
+
+    print(f"Repo:    {repo}")
+    print(f"Running: {running_description()}")
+    if not is_bootc_system():
+        print(
+            "Note: not running a bootc Silverblue system; installed/not-installed "
+            "states reflect this host, not the built image."
+        )
+    print()
+    print("Overlay packages (added):")
+    if not install:
+        print("  (none)")
+    for p in install:
+        state = "installed" if rpm_installed(p) else "not installed"
+        print(f"  {p:<32} {state}")
+    print()
+    print("Packages marked for removal:")
+    if not remove:
+        print("  (none)")
+    for p in remove:
+        state = "still installed" if rpm_installed(p) else "not installed"
+        print(f"  {p:<32} {state}")
+    print()
+    print("Managed apps / extras:")
+    for name, state, note in artifact_status(cfg):
+        print(f"  {name:<40} {state}")
+    return 0
+
+
+def cmd_status(args):
+    repo = find_repo(args.repo)
+    if not repo:
+        return fail("could not find overlay.yaml (use --repo or YOGA_REPO)")
+    print(f"Repo:    {repo}")
+    overlay = repo / "overlay.yaml"
+    print(f"Overlay: {overlay}")
+    if (repo / ".git").exists():
+        branch = subprocess.run(
+            ["git", "-C", str(repo), "rev-parse", "--abbrev-ref", "HEAD"],
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        print(f"Branch:  {branch or 'unknown'}")
+        st = subprocess.run(
+            ["git", "-C", str(repo), "status", "--short"],
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        print("Git changes:")
+        print("\n".join("  " + line for line in st.splitlines()) if st else "  (clean)")
+    print(f"Running: {running_description()} ({'bootc' if is_bootc_system() else 'non-bootc host'})")
+    if is_bootc_system() and shutil.which("bootc"):
+        print("\nbootc status:")
+        r = subprocess.run(
+            ["bootc", "status", "--booted", "--format", "humanreadable"],
+            text=True,
+            capture_output=True,
+        )
+        if r.stdout:
+            print("\n".join("  " + l for l in r.stdout.splitlines()))
+    return 0
+
+
+def cmd_update(args):
+    repo = find_repo(args.repo)
+    if not repo:
+        return fail("could not find overlay.yaml (use --repo or YOGA_REPO)")
+    if is_bootc_system():
+        if git_dirty(repo) and not args.force:
+            return fail(
+                "overlay.yaml has uncommitted changes. Commit/push them first so the "
+                "published image includes them (or pass --force)."
+            )
+        print("Staging published image update with bootc...")
+        stage = subprocess.run(["pkexec", "bootc", "upgrade"])
+        if stage.returncode != 0:
+            return fail("bootc upgrade failed")
+        if args.apply:
+            print("Applying update with reboot...")
+            return subprocess.run(
+                ["pkexec", "bootc", "upgrade", "--apply"]
+            ).returncode
+        print("Update staged. Reboot to apply it (or re-run with --apply).")
+        return 0
+    # Development host: render + local podman build
+    build = repo / "scripts" / "build.sh"
+    if not build.exists():
+        return fail(f"missing {build}")
+    print(f"Building local image with {build} ...")
+    return subprocess.run([str(build)], cwd=str(repo)).returncode
+
+
+def main():
+    ap = argparse.ArgumentParser(
+        prog="overlay-dnf",
+        description="Manage yoga-silverblue packages through overlay.yaml",
+    )
+    sub = ap.add_subparsers(dest="command", required=True)
+
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--repo", help="path to yoga-silverblue checkout")
+    common.add_argument("--dry-run", action="store_true", help="show changes, do not write/build")
+    common.add_argument("--no-build", action="store_true", help="edit overlay only; skip build")
+    common.add_argument("--push", action="store_true", help="git commit+push overlay.yaml")
+    common.add_argument("--force", action="store_true", help="bypass safety checks")
+
+    p = sub.add_parser("list", help="list overlay packages and managed items")
+    p.add_argument("--repo", help="path to yoga-silverblue checkout")
+    p.add_argument("--json", action="store_true", help="machine-readable output")
+    p.set_defaults(func=cmd_list)
+
+    p = sub.add_parser("status", help="show repo, git and bootc status")
+    p.add_argument("--repo", help="path to yoga-silverblue checkout")
+    p.set_defaults(func=cmd_status)
+
+    p = sub.add_parser("install", parents=[common], help="add packages to overlay.yaml")
+    p.add_argument("packages", nargs="+")
+    p.set_defaults(func=cmd_install)
+
+    p = sub.add_parser("remove", parents=[common], help="remove packages from overlay/base")
+    p.add_argument("packages", nargs="+")
+    p.set_defaults(func=cmd_remove)
+
+    p = sub.add_parser("restore", parents=[common], help="undo a base package removal")
+    p.add_argument("packages", nargs="+")
+    p.set_defaults(func=cmd_restore)
+
+    p = sub.add_parser("update", help="build locally or stage bootc update")
+    p.add_argument("--repo", help="path to yoga-silverblue checkout")
+    p.add_argument("--force", action="store_true", help="ignore uncommitted overlay.yaml")
+    p.add_argument("--apply", action="store_true", help="reboot with bootc upgrade --apply")
+    p.set_defaults(func=cmd_update)
+
+    args = ap.parse_args()
+    rc = args.func(args)
+    raise SystemExit(rc if isinstance(rc, int) else 0)
+
+
+if __name__ == "__main__":
+    main()
