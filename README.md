@@ -38,7 +38,10 @@ while letting packages be managed declaratively through `overlay.yaml`.
       `ghcr.io/c0d3c0r34u5/yoga-silverblue:45`)
 - [x] `overlay-dnf` helper (`list`, `install`, `remove`, `restore`, `status`, `check-update`, `upgrade`, `update`)
 - [x] Extension Manager Flatpak preinstalled on first boot via `flatpak-preinstall.service`
-- [ ] GitHub Actions ISO release artifact
+- [x] GitHub Actions ISO workflow (`.github/workflows/iso.yml`) builds the interactive
+      installer ISO on `ubuntu-22.04`, uploads it as the `yoga-silverblue-installer-iso`
+      workflow artifact (with `SHA256SUMS`), and optionally publishes a GitHub Release
+      with <2 GiB split parts via `workflow_dispatch` `release_tag` or a `v*` tag
 
 ## Layout
 
@@ -166,6 +169,23 @@ Output: `build/iso-interactive/bootiso/install.iso` (~4.6 GB).
 > Note: `bootc-installer` type requires an undocumented
 > `--installer-payload-ref`; `anaconda-iso` with the empty kickstart is the
 > tested interactive Anaconda path for this image.
+
+## CI installer ISO (GitHub Actions)
+
+The `.github/workflows/iso.yml` workflow builds the same interactive ISO from the
+published GHCR image and uploads it as the `yoga-silverblue-installer-iso` Actions
+artifact (14-day retention, includes `SHA256SUMS`):
+
+```bash
+# build + upload workflow artifact only
+gh workflow run iso.yml
+# also create/attach a GitHub Release with the ISO split into 1900M parts:
+gh workflow run iso.yml -f release_tag=v0.1.0
+```
+
+It runs on `ubuntu-22.04` because GitHub's Ubuntu 26.04 runner image ships an
+AppArmor `bwrap-userns-restrict` policy that blocks osbuild's nested mounts
+(`mount: /run/osbuild/tree/dev: permission denied`).
 
 ## Hardware notes
 
