@@ -28,10 +28,13 @@ while letting packages be managed declaratively through `overlay.yaml`.
 
 **Milestone 3 — installer ISO + automation**
 
-- [ ] `bootc-image-builder` installer ISO (interactive Anaconda, LUKS optional)
+- [x] Interactive installer ISO built with `bootc-image-builder` + `files/iso-config.toml`
+      (booted in QEMU; Anaconda Installation Summary and storage LUKS checkbox verified)
+- [ ] Full QEMU install from ISO including LUKS + first boot verification
 - [x] GitHub Actions image build/push to GHCR (public image at
       `ghcr.io/c0d3c0r34u5/yoga-silverblue:45`)
-- [x] `overlay-dnf` helper (`list`, `install`, `remove`, `restore`, `status`, `update`)
+- [x] `overlay-dnf` helper (`list`, `install`, `remove`, `restore`, `status`, `check-update`, `upgrade`, `update`)
+- [x] Extension Manager Flatpak preinstalled on first boot via `flatpak-preinstall.service`
 - [ ] GitHub Actions ISO release artifact
 
 ## Layout

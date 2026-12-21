@@ -232,7 +232,7 @@ overlay-dnf update [--apply] [--force]
   - GitHub Actions image build/push: **done** (public GHCR image; latest verified run `50800047013` succeeded, digest `sha256:07dc2267...`).
   - Daily scheduled rebuild: **done** (`17 4 * * *` UTC).
   - `overlay-dnf` with list/install/remove/restore/status/update/check-update/upgrade: **done**.
-  - Extension Manager Flatpak preinstall declaration + custom `flatpak-preinstall.service`: **added**; preinstall command verified in container; full VM boot service check in progress.
+  - Extension Manager Flatpak preinstall declaration + custom `flatpak-preinstall.service`: **done**; verified in booted VM — service ran on first boot, installed `org.gnome.Platform/51` runtimes + `com.mattjakeman.ExtensionManager 0.7.0` from Flathub (took ~1m30s on VM network), desktop file exported, service exited 0.
   - Interactive installer ISO (`anaconda-iso` + `files/iso-config.toml`, built via `scripts/build-iso.sh`): **built and booted in QEMU**; reached interactive Anaconda Installation Summary and confirmed storage spoke has "Encrypt my data" LUKS checkbox. Output `build/iso-interactive/bootiso/install.iso` (~4.6 GB).
   - GitHub Actions ISO release artifact: **NOT DONE YET**.
   - Full QEMU install-from-ISO test incl. LUKS: **NOT DONE YET** (installer interactive UI verified only; no full install performed yet).
