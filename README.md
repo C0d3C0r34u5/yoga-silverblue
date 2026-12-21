@@ -29,8 +29,10 @@ while letting packages be managed declaratively through `overlay.yaml`.
 **Milestone 3 — installer ISO + automation**
 
 - [ ] `bootc-image-builder` installer ISO (interactive Anaconda, LUKS optional)
-- [ ] GitHub Actions image build/push to GHCR and ISO release artifact
-- [ ] `overlay-dnf` host helper (edit `overlay.yaml`, rebuild, reboot)
+- [x] GitHub Actions image build/push to GHCR (public image at
+      `ghcr.io/c0d3c0r34u5/yoga-silverblue:45`)
+- [x] `overlay-dnf` helper (`list`, `install`, `remove`, `restore`, `status`, `update`)
+- [ ] GitHub Actions ISO release artifact
 
 ## Layout
 
