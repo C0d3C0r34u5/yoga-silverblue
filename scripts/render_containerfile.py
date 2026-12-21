@@ -2,6 +2,7 @@
 """Render build/Containerfile from overlay.yaml."""
 
 import argparse
+import re
 import shlex
 from pathlib import Path
 
@@ -173,8 +174,35 @@ def render(cfg):
             ]
         else:
             raise SystemExit(f"unsupported flatpak remote: {remote}")
-    if flatpaks.get("install"):
-        raise SystemExit("flatpak preinstalls are not implemented yet")
+    flatpak_apps = flatpaks.get("install") or []
+    if flatpak_apps:
+        entries = []
+        for app in flatpak_apps:
+            if isinstance(app, dict):
+                app_id = app.get("id") or app.get("name")
+                branch = app.get("branch", "stable")
+            else:
+                app_id = app
+                branch = "stable"
+            if not app_id or not re.match(r"^[A-Za-z0-9_.-]+$", str(app_id)):
+                raise SystemExit(f"invalid flatpak app id: {app!r}")
+            if not re.match(r"^[A-Za-z0-9_.-]+$", str(branch)):
+                raise SystemExit(f"invalid flatpak branch: {branch!r}")
+            entries += [
+                f"[Flatpak Preinstall {app_id}]",
+                f"Branch={branch}",
+                "IsRuntime=false",
+                "",
+            ]
+        quoted = " \\\n    ".join(q(line) for line in entries)
+        lines += [
+            "# Flatpak preinstall declarations (installed on first boot)",
+            "RUN mkdir -p /usr/share/flatpak/preinstall.d && \\",
+            "    printf '%s\\n' \\",
+            f"    {quoted} \\",
+            "    > /usr/share/flatpak/preinstall.d/yoga.preinstall",
+            "",
+        ]
 
     # --- Theming (milestone 2) ----------------------------------------------
     if cfg.get("theming", {}).get("enabled"):

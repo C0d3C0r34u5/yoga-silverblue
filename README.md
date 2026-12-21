@@ -16,7 +16,7 @@ while letting packages be managed declaratively through `overlay.yaml`.
 - [x] RPM Fusion codecs + AMD VA-API media stack
 - [x] Google Chrome stable, OpenCode CLI, Neovim + LazyVim starter, Nerd Font
 - [x] GNOME desktop apps and current workstation extensions
-- [x] Flathub remote configured (no Flatpaks preinstalled)
+- [x] Flathub remote configured; Extension Manager preinstalled via flatpak preinstall service on first boot
 - [x] Boot the built image in QEMU/KVM (GNOME desktop reached)
 
 **Milestone 2 — theming port**
@@ -135,7 +135,9 @@ automatically.
   `vim.g.have_nerd_font = true`; first launch downloads plugins from `lazy-lock.json`
 - **Extensions enabled system-wide:** AppIndicator, ArcMenu, Caffeine, Dash to Panel,
   GSConnect (plus Fedora's background-logo)
-- **Flatpak:** Flathub remote only; no preinstalled Flatpaks yet
+- **Flatpak:** Flathub remote configured; Extension Manager
+  (`com.mattjakeman.ExtensionManager`) declared in `overlay.yaml` and installed
+  on first boot by `flatpak-preinstall.service`
 
 ## Hardware notes
 

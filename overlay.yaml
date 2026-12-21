@@ -98,7 +98,8 @@ extensions:
 flatpaks:
   remotes:
     - flathub
-  install: []
+  install:
+    - com.mattjakeman.ExtensionManager
 
 theming:
   # GTK3/4 + Qt5/6 + Flatpak wallpaper-accent/folder-icons/Files-icon sync service.

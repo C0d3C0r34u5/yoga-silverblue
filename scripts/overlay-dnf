@@ -570,6 +570,7 @@ def artifact_status(cfg):
     exts = (cfg.get("extensions") or {}).get("enabled") or []
     theming = (cfg.get("theming") or {}).get("enabled")
     remotes = (cfg.get("flatpaks") or {}).get("remotes") or []
+    flatpak_apps = (cfg.get("flatpaks") or {}).get("install") or []
     rows = []
 
     def add(name, enabled, ok, note=""):
@@ -604,6 +605,11 @@ def artifact_status(cfg):
             add("Flathub remote", True, Path("/etc/flatpak/remotes.d/flathub.flatpakrepo").exists())
         else:
             add(f"flatpak remote {remote}", True, False)
+    for app in flatpak_apps:
+        app_id = app.get("id") if isinstance(app, dict) else app
+        if app_id:
+            deployed = (Path("/var/lib/flatpak/app") / app_id).is_dir()
+            add(f"flatpak {app_id}", True, deployed)
     return rows
 
 

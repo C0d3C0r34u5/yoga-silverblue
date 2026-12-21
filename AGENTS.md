@@ -58,7 +58,13 @@ publicly to GHCR, and installed/updated via bootc.
    (`gsconnect@andyholmes.github.io`), plus Fedora background-logo. Copied into
    `extensions/gnome-shell/`, installed system-wide and enabled via
    `/etc/dconf/db/distro.d/00-yoga-extensions`.
-10. **Flatpaks:** Flathub remote baked in; no flatpaks preinstalled yet.
+10. **Flatpaks:** Flathub remote baked in. `com.mattjakeman.ExtensionManager`
+    is declared under `flatpaks.install` in `overlay.yaml`; the build writes
+    `/usr/share/flatpak/preinstall.d/yoga.preinstall` and enables a custom
+    `/usr/lib/systemd/system/flatpak-preinstall.service` (Fedora's flatpak
+    package ships no preinstall unit) which runs `flatpak preinstall -y
+    --noninteractive` at boot. First boot needs network; service restarts on
+    failure every 30s.
 11. **Installer:** `bootc-image-builder` interactive Anaconda installer ISO with
     optional LUKS. NOT BUILT YET (Milestone 3 remaining).
 12. **Secure Boot:** custom image is unsigned by Fedora; will need Secure Boot
