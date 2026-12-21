@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Install podman
         run: |
@@ -45,16 +45,15 @@ jobs:
           fi
           sudo podman info --format '{{.Store.GraphDriverName}} {{.Host.Security.Rootless}}'
 
-      - name: Test privileged container mount
+      - name: Allow nested bwrap user namespaces
         run: |
-          sudo podman run --rm --privileged --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
-            docker.io/library/alpine:latest sh -c \
-            'set -ex; mkdir -p /tmp/m /tmp/d; mount -t tmpfs tmpfs /tmp/m; mount --bind /dev /tmp/d; echo MOUNT_OK'
-          sudo podman pull -q quay.io/centos-bootc/bootc-image-builder:latest
-          echo "--- builder exact flags ---"
-          sudo podman run --rm --privileged --security-opt label=type:unconfined_t --security-opt seccomp=unconfined --security-opt apparmor=unconfined --cap-add=ALL --network host --entrypoint /bin/sh quay.io/centos-bootc/bootc-image-builder:latest -c 'set -ex; mkdir -p /run/osbuild/tree/dev; mount --bind /dev /run/osbuild/tree/dev; echo BUILDER_BIND_OK'
-          echo "--- builder no selinux label ---"
-          sudo podman run --rm --privileged --security-opt seccomp=unconfined --security-opt apparmor=unconfined --cap-add=ALL --network host --entrypoint /bin/sh quay.io/centos-bootc/bootc-image-builder:latest -c 'set -ex; mkdir -p /run/osbuild/tree/dev; mount --bind /dev /run/osbuild/tree/dev; echo BUILDER_BIND_NO_LABEL_OK'
+          # GitHub's ubuntu-latest (26.04) loads AppArmor bwrap-userns-restrict,
+          # which confines osbuild's bubblewrap sandbox and blocks CAP_SYS_ADMIN mounts.
+          # The runner is ephemeral, so relax it for this job only.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          if [ -f /etc/apparmor.d/bwrap-userns-restrict ]; then
+            sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict || true
+          fi
 
       - name: Build interactive installer ISO
         env:
