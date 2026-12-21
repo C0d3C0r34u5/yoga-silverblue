@@ -139,6 +139,28 @@ automatically.
   (`com.mattjakeman.ExtensionManager`) declared in `overlay.yaml` and installed
   on first boot by `flatpak-preinstall.service`
 
+## Building the installer ISO
+
+The installer ISO uses `bootc-image-builder` with `anaconda-iso` and a custom
+config file (`files/iso-config.toml`) containing an empty kickstart. That puts
+Anaconda into **interactive mode** while `bootc-image-builder` still auto-adds
+the `ostreecontainer` install directive. Without this config, `anaconda-iso`
+performs an automated kickstart install (no user/LUKS prompts).
+
+Run rootful (needs admin auth via `sudo`/`pkexec`):
+
+```bash
+sudo ./scripts/build-iso.sh
+# or a specific image:
+sudo ./scripts/build-iso.sh ghcr.io/c0d3c0r34u5/yoga-silverblue:45
+```
+
+Output: `build/iso-interactive/bootiso/install.iso` (~4.6 GB).
+
+> Note: `bootc-installer` type requires an undocumented
+> `--installer-payload-ref`; `anaconda-iso` with the empty kickstart is the
+> tested interactive Anaconda path for this image.
+
 ## Hardware notes
 
 - Radeon 880M uses the in-kernel `amdgpu` driver and Mesa RADV; no proprietary

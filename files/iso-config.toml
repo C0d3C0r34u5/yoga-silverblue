@@ -1,0 +1,4 @@
+# Empty custom kickstart puts Anaconda into interactive mode.
+# bootc-image-builder still auto-adds the ostreecontainer install directive.
+[customizations.installer.kickstart]
+contents = ""

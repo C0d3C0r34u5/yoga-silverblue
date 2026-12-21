@@ -216,18 +216,26 @@ overlay-dnf update [--apply] [--force]
   Also `pkexec` pops a GUI password dialog; user can type sudo password.
 - **QEMU boot test:** booted qcow2 with QEMU 11.1.3, KVM, OVMF (`/usr/share/edk2/ovmf/OVMF_CODE.fd` + copy of `OVMF_VARS.fd`), `-vga virtio -display none -monitor unix:...`; screendump via monitor socket, convert PPM with ImageMagick; serial log shows full boot because Image Builder adds `console=tty0 console=ttyS0`. First boot reaches GNOME Initial Setup; test image with temporary user + GDM autologin + sshd reaches GNOME desktop and allows SSH theming checks. Temporary test identity must never go into repo/final image.
 - **GNOME Software:** included in base (`gnome-software-51.1`, `gnome-software-rpm-ostree`, plugins flatpak/rpm-ostree/fwupd/dnf5; rpm-ostree + bootc + fwupd present). Flathub remote file baked. Not yet opened/tested inside VM; expected to manage Flatpaks, OS updates, firmware; not arbitrary host RPM installs.
+- **Installer ISO `anaconda-iso`:** WITHOUT a custom kickstart config it performs an automated kickstart install (`/osbuild.ks`: `autopart --nohome --type=btrfs`, `reboot --eject`, root locked, no user, no LUKS) and its post script runs `bootc switch --mutate-in-place --transport registry <image-ref>` — not interactive, and with a local-registry ref it would track `localhost:5000/...`. To get an **interactive Anaconda installer**, mount a `config.toml` containing:
+  ```toml
+  [customizations.installer.kickstart]
+  contents = ""
+  ```
+  at `/config.toml` (repo file `files/iso-config.toml`). bootc-image-builder then generates only `ostreecontainer --url=/run/install/repo/container --transport=oci` plus `%post bootc switch ... ghcr.io/c0d3c0r34u5/yoga-silverblue:45`, and Anaconda opens the interactive Installation Summary. Verified QEMU screenshot: Installation Destination, Network & Host Name, Root Account, User Creation; storage spoke has "Encrypt my data" LUKS checkbox. `--type bootc-installer` failed without `--installer-payload-ref` (`no installer payload bootc ref set`). Must pass `--rootfs btrfs`.
+- **Flatpak preinstall:** Fedora's `flatpak` package does NOT ship a `flatpak-preinstall.service`. We added `rootfs/usr/lib/systemd/system/flatpak-preinstall.service` (Type=simple, runs `/usr/bin/flatpak preinstall -y --noninteractive`, restart on failure every 30s) + symlink in `/etc/systemd/system/multi-user.target.wants/`. Renderer writes `/usr/share/flatpak/preinstall.d/yoga.preinstall` from `flatpaks.install` in overlay.yaml. `flatpak preinstall -y --noninteractive` in the built container succeeded and `flatpak list --system --app` showed `com.mattjakeman.ExtensionManager 0.7.0 flathub` (bwrap/dconf warnings harmless in container). First boot needs network.
 
 ## Current status / milestones
 
 - Milestone 1 (image with packages/apps/extensions): **done**, boots in QEMU VM.
 - Milestone 2 (theming port): **done**, verified in VM light/dark + day/night accent.
 - Milestone 3 (automation + installer):
-  - GitHub Actions image build/push: **done** (public GHCR image).
+  - GitHub Actions image build/push: **done** (public GHCR image; latest verified run `50800047013` succeeded, digest `sha256:07dc2267...`).
   - Daily scheduled rebuild: **done** (`17 4 * * *` UTC).
   - `overlay-dnf` with list/install/remove/restore/status/update/check-update/upgrade: **done**.
-  - Installer ISO via `bootc-image-builder`: **NOT DONE YET**.
+  - Extension Manager Flatpak preinstall declaration + custom `flatpak-preinstall.service`: **added**; preinstall command verified in container; full VM boot service check in progress.
+  - Interactive installer ISO (`anaconda-iso` + `files/iso-config.toml`, built via `scripts/build-iso.sh`): **built and booted in QEMU**; reached interactive Anaconda Installation Summary and confirmed storage spoke has "Encrypt my data" LUKS checkbox. Output `build/iso-interactive/bootiso/install.iso` (~4.6 GB).
   - GitHub Actions ISO release artifact: **NOT DONE YET**.
-  - Full QEMU install-from-ISO test incl. LUKS: **NOT DONE YET**.
+  - Full QEMU install-from-ISO test incl. LUKS: **NOT DONE YET** (installer interactive UI verified only; no full install performed yet).
   - Verify GNOME Software updates/flatpak install in VM: **NOT DONE YET**.
 
 ## Next recommended steps
