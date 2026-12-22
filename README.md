@@ -125,6 +125,13 @@ automatically.
   (`--no-build` skips that). On a bootc Silverblue host, they edit `overlay.yaml`,
   then you commit/push (or use `--push`), let GitHub Actions publish, and run
   `overlay-dnf update` to stage the update via `bootc upgrade`.
+- A local checkout is optional for read-only commands (`list`, `status`,
+  `check-update`) and for `overlay-dnf update` on a bootc host: when no local
+  `overlay.yaml` is found, `overlay-dnf` fetches it online from
+  `https://raw.githubusercontent.com/C0d3C0r34u5/yoga-silverblue/main/overlay.yaml`
+  and `update` stages the published GHCR image directly with `bootc upgrade`.
+  Commands that edit `overlay.yaml` (`install`, `remove`, `restore`, `upgrade`)
+  still need a local clone; if missing, the helper prints the `git clone` command.
 
 ## What's baked in so far
 

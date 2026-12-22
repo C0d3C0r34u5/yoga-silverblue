@@ -138,7 +138,15 @@ overlay-dnf update [--apply] [--force]
 - `upgrade`: updates pinned `version`, `url`, `sha256` fields in `overlay.yaml`
   for newer releases.
 - `update`: dev host -> local `scripts/build.sh`; bootc host -> `pkexec bootc
-  upgrade` (add `--apply` to reboot immediately). Does not edit overlay.yaml.
+  upgrade` (add `--apply` to reboot immediately). Does not edit overlay.yaml and
+  on a bootc host works WITHOUT a local repo checkout (dirty check only if a
+  local repo is found).
+- No local checkout fallback: read-only commands (`list`, `status`,
+  `check-update`) fetch `overlay.yaml` from
+  `https://raw.githubusercontent.com/C0d3C0r34u5/yoga-silverblue/main/overlay.yaml`
+  (override with `YOGA_GITHUB_REPO` / `YOGA_GITHUB_BRANCH`). Editing commands
+  (`install`, `remove`, `restore`, `upgrade`) require a local clone and print a
+  helpful `git clone` hint if none is found.
 - On dev host install/remove/upgrade rebuild local image by default unless
   `--no-build`; on bootc host they edit overlay.yaml and print commit/push +
   update instructions (`--push` commits and pushes).

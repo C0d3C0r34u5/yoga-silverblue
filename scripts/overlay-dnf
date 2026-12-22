@@ -2,7 +2,9 @@
 """overlay-dnf - manage packages in yoga-silverblue's overlay.yaml.
 
 This is a convenience wrapper around editing overlay.yaml and rebuilding the
-image. The overlay file remains the single source of truth.
+image. The overlay file remains the single source of truth. Read-only commands
+(list, status, check-update) fall back to fetching overlay.yaml from GitHub when
+no local checkout is present; update on a bootc host does not need the repo.
 """
 
 import argparse
@@ -20,6 +22,12 @@ from pathlib import Path
 import yaml
 
 GITHUB_API = "https://api.github.com"
+REMOTE_REPO = os.environ.get("YOGA_GITHUB_REPO", "C0d3C0r34u5/yoga-silverblue")
+REMOTE_BRANCH = os.environ.get("YOGA_GITHUB_BRANCH", "main")
+REMOTE_OVERLAY_URL = (
+    f"https://raw.githubusercontent.com/{REMOTE_REPO}/{REMOTE_BRANCH}/overlay.yaml"
+)
+CLONE_URL = f"https://github.com/{REMOTE_REPO}.git"
 PINNED_APP_REPOS = {
     "opencode": "anomalyco/opencode",
     "nerd_font": "ryanoasis/nerd-fonts",
@@ -70,14 +78,54 @@ def find_repo(explicit=None):
     return None
 
 
-def load_overlay(repo):
+def parse_overlay_text(text, label):
     try:
-        cfg = yaml.safe_load((repo / "overlay.yaml").read_text())
+        cfg = yaml.safe_load(text)
     except Exception as exc:
-        raise SystemExit(f"cannot parse {repo / 'overlay.yaml'}: {exc}")
+        raise SystemExit(f"cannot parse {label}: {exc}")
     if not isinstance(cfg, dict):
-        raise SystemExit("overlay.yaml is not a mapping")
+        raise SystemExit(f"{label} is not a mapping")
     return cfg
+
+
+def load_overlay(repo):
+    return parse_overlay_text((repo / "overlay.yaml").read_text(), repo / "overlay.yaml")
+
+
+def fetch_remote_overlay():
+    req = urllib.request.Request(
+        REMOTE_OVERLAY_URL, headers={"User-Agent": "overlay-dnf"}
+    )
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        return resp.read().decode()
+
+
+def load_overlay_readonly(explicit_repo=None):
+    """Return (label, config) from local checkout, or from GitHub online."""
+    repo = find_repo(explicit_repo)
+    if repo:
+        return str(repo), load_overlay(repo)
+    label = f"github:{REMOTE_REPO}@{REMOTE_BRANCH} (online)"
+    try:
+        text = fetch_remote_overlay()
+    except Exception as exc:
+        raise SystemExit(
+            "overlay-dnf: could not find overlay.yaml locally "
+            "(use --repo or YOGA_REPO) and could not fetch "
+            f"{REMOTE_OVERLAY_URL}: {exc}"
+        )
+    return label, parse_overlay_text(text, label)
+
+
+def require_local_repo(explicit_repo=None, action="edit overlay.yaml"):
+    repo = find_repo(explicit_repo)
+    if not repo:
+        raise SystemExit(
+            f"overlay-dnf: could not find a local overlay.yaml checkout to {action}. "
+            f"Clone it first: git clone {CLONE_URL} ~/Projects/yoga-silverblue "
+            "(or pass --repo / set YOGA_REPO)."
+        )
+    return repo
 
 
 def is_bootc_system():
@@ -267,9 +315,7 @@ def reject_special(pkgs):
 
 
 def cmd_install(args):
-    repo = find_repo(args.repo)
-    if not repo:
-        return fail("could not find overlay.yaml (use --repo or YOGA_REPO)")
+    repo = require_local_repo(args.repo, "add packages")
     require_pkg_names(args.packages)
     reject_special(args.packages)
     lines = (repo / "overlay.yaml").read_text().splitlines(keepends=True)
@@ -295,9 +341,7 @@ def cmd_install(args):
 
 
 def cmd_remove(args):
-    repo = find_repo(args.repo)
-    if not repo:
-        return fail("could not find overlay.yaml (use --repo or YOGA_REPO)")
+    repo = require_local_repo(args.repo, "remove packages")
     require_pkg_names(args.packages)
     reject_special(args.packages)
     lines = (repo / "overlay.yaml").read_text().splitlines(keepends=True)
@@ -337,9 +381,7 @@ def cmd_remove(args):
 
 
 def cmd_restore(args):
-    repo = find_repo(args.repo)
-    if not repo:
-        return fail("could not find overlay.yaml (use --repo or YOGA_REPO)")
+    repo = require_local_repo(args.repo, "restore packages")
     require_pkg_names(args.packages)
     reject_special(args.packages)
     lines = (repo / "overlay.yaml").read_text().splitlines(keepends=True)
@@ -454,13 +496,10 @@ def print_update_report(cfg, results):
 
 
 def cmd_check_update(args):
-    repo = find_repo(args.repo)
-    if not repo:
-        return fail("could not find overlay.yaml (use --repo or YOGA_REPO)")
-    cfg = load_overlay(repo)
+    repo, cfg = load_overlay_readonly(args.repo)
     results = check_all_updates(cfg)
     if args.json:
-        print(json.dumps({"repo": str(repo), "pinned": results}, indent=2))
+        print(json.dumps({"repo": repo, "pinned": results}, indent=2))
         return 0
     print(f"Repo: {repo}\n")
     print_update_report(cfg, results)
@@ -527,9 +566,7 @@ def set_app_scalar(lines, app_key, field, value):
 
 
 def cmd_upgrade(args):
-    repo = find_repo(args.repo)
-    if not repo:
-        return fail("could not find overlay.yaml (use --repo or YOGA_REPO)")
+    repo = require_local_repo(args.repo, "update pinned apps")
     cfg = load_overlay(repo)
     results = check_all_updates(cfg)
     print_update_report(cfg, results)
@@ -614,17 +651,14 @@ def artifact_status(cfg):
 
 
 def cmd_list(args):
-    repo = find_repo(args.repo)
-    if not repo:
-        return fail("could not find overlay.yaml (use --repo or YOGA_REPO)")
-    cfg = load_overlay(repo)
+    repo, cfg = load_overlay_readonly(args.repo)
     pkgs = cfg.get("packages") or {}
     install = pkgs.get("install") or []
     remove = pkgs.get("remove") or []
 
     if args.json:
         data = {
-            "repo": str(repo),
+            "repo": repo,
             "bootc_system": is_bootc_system(),
             "running": running_description(),
             "packages": {
@@ -674,11 +708,14 @@ def cmd_list(args):
 def cmd_status(args):
     repo = find_repo(args.repo)
     if not repo:
-        return fail("could not find overlay.yaml (use --repo or YOGA_REPO)")
-    print(f"Repo:    {repo}")
-    overlay = repo / "overlay.yaml"
-    print(f"Overlay: {overlay}")
-    if (repo / ".git").exists():
+        label, _ = load_overlay_readonly(args.repo)
+        print(f"Repo:    {label}")
+        print(f"Overlay: {REMOTE_OVERLAY_URL}")
+    else:
+        print(f"Repo:    {repo}")
+        overlay = repo / "overlay.yaml"
+        print(f"Overlay: {overlay}")
+    if repo and (repo / ".git").exists():
         branch = subprocess.run(
             ["git", "-C", str(repo), "rev-parse", "--abbrev-ref", "HEAD"],
             capture_output=True,
@@ -706,11 +743,9 @@ def cmd_status(args):
 
 
 def cmd_update(args):
-    repo = find_repo(args.repo)
-    if not repo:
-        return fail("could not find overlay.yaml (use --repo or YOGA_REPO)")
     if is_bootc_system():
-        if git_dirty(repo) and not args.force:
+        repo = find_repo(args.repo)
+        if repo and git_dirty(repo) and not args.force:
             return fail(
                 "overlay.yaml has uncommitted changes. Commit/push them first so the "
                 "published image includes them (or pass --force)."
@@ -727,6 +762,7 @@ def cmd_update(args):
         print("Update staged. Reboot to apply it (or re-run with --apply).")
         return 0
     # Development host: render + local podman build
+    repo = require_local_repo(args.repo, "build the local image")
     build = repo / "scripts" / "build.sh"
     if not build.exists():
         return fail(f"missing {build}")
