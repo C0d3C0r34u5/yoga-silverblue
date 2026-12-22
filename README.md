@@ -141,6 +141,7 @@ automatically.
 - **GNOME apps:** Text Editor, Calculator, Calendar, Clocks, Weather, Contacts,
   Loupe (Image Viewer), Papers, GNOME Tweaks
 - **Containers/theming packages:** `distrobox`, `adw-gtk3-theme`, `qt5ct`, `qt6ct`
+- **Dev/CLI tools:** `git`, GitHub CLI (`gh`)
 - **Neovim stack:** `neovim`, `ripgrep`, `fd-find`, `lazygit`, `gcc`, `make`, `unzip`
 - **Codecs / AMD media on Radeon 880M:** RPM Fusion full `ffmpeg`,
   `libavcodec-freeworld`, `gstreamer1-plugins-bad-freeworld`, `gstreamer1-plugins-ugly`,

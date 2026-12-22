@@ -58,6 +58,8 @@ packages:
     - mesa-va-drivers-freeworld
     - libva-utils
     - vulkan-tools
+    - gh
+    - git
 
 apps:
   chrome:
