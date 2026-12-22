@@ -149,6 +149,7 @@ rootfs/                          # copied to / inside image (theming service, en
 .github/workflows/iso.yml        # CI: build installer ISO artifact + optional split release
 build/                           # ignored local build output/VM artifacts
 AGENTS.md                        # this file
+COMMANDS.md                      # user command cheat sheet (bootc updates + overlay-dnf)
 ```
 
 ## How things work

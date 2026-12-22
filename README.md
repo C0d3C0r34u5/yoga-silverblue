@@ -64,6 +64,7 @@ extensions/gnome-shell/          # GNOME extensions baked system-wide
 .github/workflows/build.yml      # builds and pushes the image to GHCR
 build/                           # generated/ignored build outputs
 AGENTS.md                        # project memory/context for AI agents (OpenCode reads automatically)
+COMMANDS.md                      # quick command cheat sheet (updates + overlay-dnf)
 ```
 
 ## Building locally
