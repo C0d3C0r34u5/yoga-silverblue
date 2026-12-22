@@ -23,6 +23,54 @@ publicly to GHCR, and installed/updated via bootc.
 - GitHub owner: `C0d3C0r34u5`
 - Local workstation checkout (dev machine): `~/Projects/yoga-silverblue`
 
+## Quick reference for a fresh OpenCode session on the installed laptop
+
+If you are reading this on the **installed Lenovo laptop** (not the dev host),
+first make sure this repo is cloned somewhere OpenCode can see it, e.g.
+`~/Projects/yoga-silverblue` (`git clone https://github.com/C0d3C0r34u5/yoga-silverblue.git ~/Projects/yoga-silverblue`).
+This file (`AGENTS.md`) and `overlay.yaml` are the source of truth; `README.md`
+has user-facing docs. There is no separate file named "manifest" — `overlay.yaml`
+is the image manifest, `AGENTS.md` is the project memory.
+
+- **System:** Fedora Silverblue 45 bootc, installed from the interactive CI ISO
+  with LUKS. Tracks `ghcr.io/c0d3c0r34u5/yoga-silverblue:45`.
+- **Update the OS:** `sudo bootc upgrade` then `systemctl reboot` (or GNOME
+  Software → Updates). No automatic `bootc-fetch-apply-updates.timer` is enabled
+  by choice. Updates are A/B staged, running system untouched until reboot.
+- **Flatpaks:** install/update through GNOME Software (or `flatpak update`);
+  Flathub remote configured; Extension Manager preinstalled on first boot via
+  `flatpak-preinstall.service`.
+- **`overlay-dnf`:** baked at `/usr/bin/overlay-dnf`. `list`, `status`,
+  `check-update` work without a repo clone (fetch `overlay.yaml` online from
+  GitHub); `update` works without a clone (`pkexec bootc upgrade`, `--apply` to
+  reboot). Editing commands (`install`, `remove`, `restore`, `upgrade`) need a
+  local clone and push credentials (`gh auth login` or SSH key; git/gh are
+  installed in the image, but no credentials are configured by default).
+- **Package change flow:** edit `overlay.yaml` (or use `overlay-dnf` with
+  `--push`) → GitHub Actions `build.yml` rebuilds/pushes image → on laptop
+  `sudo bootc upgrade` / `overlay-dnf update` → reboot.
+- **What is in the image:** Chrome, OpenCode `v2.6.6` (`/usr/bin/opencode`),
+  Neovim/LazyVim starter (`~/.config/nvim` copied from `/etc/skel`), Nerd Font
+  (`/usr/share/fonts/JetBrainsMonoNerdFont`), GNOME apps, RPM Fusion/AMD VA-API
+  stack, distrobox, qt5ct/qt6ct, `git`, `gh`, system-wide extensions (AppIndicator,
+  ArcMenu, Caffeine, Dash to Panel, GSConnect), theming user service
+  (`/usr/bin/wallpaper-theme-sync`), Flathub remote, Extension Manager preinstall.
+  Firefox removed.
+- **GSConnect fix:** if GSConnect errors, check
+  `/usr/share/glib-2.0/schemas/org.gnome.Shell.Extensions.GSConnect.gschema.xml`,
+  `glib-compile-schemas /usr/share/glib-2.0/schemas`, and that
+  `/usr/share/gnome-shell/extensions/gsconnect@andyholmes.github.io/config.js`
+  points `PACKAGE_DATADIR`/`GSETTINGS_SCHEMA_DIR` to `/usr/share/...` (fixed in
+  `8eb4d93`).
+- **CI:** `build.yml` builds/pushes daily at `17 4 * * *` UTC + on pushes touching
+  `overlay.yaml`/`scripts`/`files`/`extensions`/`rootfs`/workflow. `iso.yml`
+  builds installer ISO on `ubuntu-22.04` (dispatch or `v*` tags; optional
+  `release_tag` for split release; release path untested). Docs-only pushes
+  (`README.md`, `AGENTS.md`) do not trigger an image build.
+- **Dev host vs laptop:** the dev host is this same workstation path
+  `~/Projects/yoga-silverblue`; it has full local build tooling/podman history
+  documented below. The laptop only needs the clone for reference/editing.
+
 ## User preferences / working style
 
 - Wants to learn as we build; explain commands/concepts in plain language.
@@ -273,7 +321,7 @@ overlay-dnf update [--apply] [--force]
   - `overlay-dnf` with list/install/remove/restore/status/update/check-update/upgrade: **done**; read-only commands fetch `overlay.yaml` from GitHub when no local repo exists, and `overlay-dnf update` on a bootc host works without a local clone. Editing commands require a clone and print a `git clone` hint.
   - `git` and GitHub CLI (`gh`) added to `packages.install` in `overlay.yaml` (commit `ae9ab42`).
   - Extension Manager Flatpak preinstall declaration + custom `flatpak-preinstall.service`: **done**; verified in booted VM — service ran on first boot, installed `org.gnome.Platform/51` runtimes + `com.mattjakeman.ExtensionManager 0.7.0` from Flathub (took ~1m30s on VM network), desktop file exported, service exited 0.
-  - Interactive installer ISO (`anaconda-iso` + `files/iso-config.toml`, built via `scripts/build-iso.sh`): **built and booted in QEMU**; reached interactive Anaconda Installation Summary and confirmed storage spoke has "Encrypt my data" LUKS checkbox. Output `build/iso-interactive/bootiso/install.iso` (~4.6 GB).
+  - Interactive installer ISO (`anaconda-iso` + `files/iso-config.toml`, built via `scripts/build-iso.sh`): **built and booted in QEMU**; reached interactive Anaconda Installation Summary and confirmed storage spoke has "Encrypt my data" LUKS checkbox. Local output was `build/iso-interactive/bootiso/install.iso` (~4.6 GB; dev `build/` was cleaned and regenerates on build).
   - GitHub Actions ISO workflow (`.github/workflows/iso.yml`): **DONE** — run `50835508144` succeeded; built interactive ISO from GHCR image and uploaded `yoga-silverblue-installer-iso` artifact (4,557,337,110 bytes) + `SHA256SUMS` (artifact ID `17454151107`, 14-day retention). Release split-part path (`workflow_dispatch` `release_tag` / `v*` tag) still untested. Key CI findings: GitHub `ubuntu-latest` moved to Ubuntu 26.04 (kernel 7 + AppArmor `bwrap-userns-restrict`) which blocks osbuild's nested bwrap mounts (`/run/osbuild/tree/dev: permission denied`) even in a privileged container; pin ISO job to `ubuntu-22.04` (podman 3.4 rejects `--privileged` + `--cap-add=ALL`; requires rootful overlay storage fix + storage bind on `/mnt`); `scripts/build-iso.sh` tolerates a podman exit-127 cleanup error after the ISO is successfully produced. Actions bumped to node24 (`checkout@v5`, `setup-python@v6`, `upload-artifact@v6`).
   - Full QEMU install-from-ISO incl. LUKS: **DONE**. Booted interactive ISO, selected "Encrypt my data" with passphrase, created admin user `brett`, installed to 30G virtio disk, rebooted without ISO; LUKS prompt appeared and unlocked; GDM login worked; GNOME desktop loaded with dash-to-panel/ArcMenu, gold/yellow wallpaper-derived folder/Files icons, theming service active, Extension Manager already preinstalled (flatpak list shows com.mattjakeman.ExtensionManager 0.7.0 system), GNOME Software launched with Installed/Explore/Updates pages (Updates: "Up to Date, Last checked: Just now"; Installed lists Extension Manager + our added system apps). Test credentials were VM-only, never in repo/image.
   - Verify GNOME Software: **done** — launches, shows Flathub/Explore content, Installed page lists Flatpak + system apps, Updates check works and reports Up to Date. Click-through GUI Flatpak install tested: searched Flatseal, clicked Install, Software pulled Fedora Flatpak runtime deps and installed `com.github.tchx84.Flatseal 2.4.1` (origin fedora), button changed to Open; `flatpak list` confirmed. Third-party repo prompt can appear; Flathub remote itself is already configured. Source dropdown on app page allows choosing Fedora Linux vs Flathub.
