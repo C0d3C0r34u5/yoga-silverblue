@@ -36,12 +36,19 @@ while letting packages be managed declaratively through `overlay.yaml`.
 - [x] GNOME Software click-through Flatpak install verified in VM (Flatseal 2.4.1 installed from GUI)
 - [x] GitHub Actions image build/push to GHCR (public image at
       `ghcr.io/c0d3c0r34u5/yoga-silverblue:45`)
-- [x] `overlay-dnf` helper (`list`, `install`, `remove`, `restore`, `status`, `check-update`, `upgrade`, `update`)
+- [x] `overlay-dnf` helper (`list`, `install`, `remove`, `restore`, `status`, `check-update`, `upgrade`, `update`),
+      including online `overlay.yaml` lookup when no local clone exists
 - [x] Extension Manager Flatpak preinstalled on first boot via `flatpak-preinstall.service`
+- [x] `git` and GitHub CLI (`gh`) included in the image
+- [x] GSConnect and other extensions work system-wide (GSConnect schema, D-Bus service,
+      desktop entries and icons installed under `/usr/share`)
 - [x] GitHub Actions ISO workflow (`.github/workflows/iso.yml`) builds the interactive
       installer ISO on `ubuntu-22.04`, uploads it as the `yoga-silverblue-installer-iso`
       workflow artifact (with `SHA256SUMS`), and optionally publishes a GitHub Release
       with <2 GiB split parts via `workflow_dispatch` `release_tag` or a `v*` tag
+      (artifact upload verified; split-release publishing untested)
+- [x] Installed on the target Lenovo Yoga Pro 14 ASP9 with LUKS + first-boot verification
+      (daily updates via `sudo bootc upgrade`; Flatpaks via GNOME Software)
 
 ## Layout
 

@@ -74,7 +74,10 @@ publicly to GHCR, and installed/updated via bootc.
     --noninteractive` at boot. First boot needs network; service restarts on
     failure every 30s.
 11. **Installer:** `bootc-image-builder` interactive Anaconda installer ISO with
-    optional LUKS. NOT BUILT YET (Milestone 3 remaining).
+    optional LUKS (`files/iso-config.toml` empty kickstart; `scripts/build-iso.sh`).
+    Built locally and in GitHub Actions (`.github/workflows/iso.yml`, pinned to
+    `ubuntu-22.04`); verified with full QEMU install incl. LUKS and on the target
+    laptop.
 12. **Secure Boot:** custom image is unsigned by Fedora; will need Secure Boot
     disabled or custom signing (not decided/done).
 13. **Theming:** port of the wallpaper-accent/GTK/Qt/Flatpak/folder-icon/Files
@@ -87,11 +90,15 @@ overlay.yaml                     # single source of truth (edit this, not build/
 scripts/render_containerfile.py  # overlay.yaml + repo options -> build/Containerfile
 scripts/build.sh                 # render + rootless podman build -> localhost/yoga-silverblue:dev
 scripts/overlay-dnf              # package manager-like helper editing overlay.yaml
-rootfs/                          # copied to / inside image (theming service, env, systemd, dconf)
+scripts/build-iso.sh             # rootful bootc-image-builder interactive ISO wrapper
+files/iso-config.toml            # empty kickstart -> interactive Anaconda
 files/skel/.config/nvim/         # LazyVim starter -> /etc/skel
 files/etc/dconf/...              # enabled extensions dconf
+files/gsconnect-system/usr/      # GSConnect system D-Bus/desktop/icon/firewalld files
 extensions/gnome-shell/          # 5 copied GNOME extensions
+rootfs/                          # copied to / inside image (theming service, env, systemd, dconf)
 .github/workflows/build.yml      # CI: build/push image -> ghcr.io/c0d3c0r34u5/yoga-silverblue:45
+.github/workflows/iso.yml        # CI: build installer ISO artifact + optional split release
 build/                           # ignored local build output/VM artifacts
 AGENTS.md                        # this file
 ```
@@ -118,7 +125,8 @@ this kernel. Host `kernel-devel-7.3.9-300.fc45` installed; `kernel-headers` is
 - `apps.chrome` / `apps.opencode` / `apps.nerd_font` / `apps.lazyvim`:
   non-RPM managed components with pinned versions/URLs/SHA256.
 - `extensions.enabled`: system GNOME extensions.
-- `flatpaks.remotes`: `flathub`; `flatpaks.install` currently empty (not implemented).
+- `flatpaks.remotes`: `flathub`; `flatpaks.install` lists
+  `com.mattjakeman.ExtensionManager` (first-boot preinstall via systemd service).
 - `theming.enabled`: copies `rootfs/` and runs `dconf update`.
 
 ### overlay-dnf helper
@@ -170,8 +178,23 @@ overlay-dnf update [--apply] [--force]
   and image is publicly pullable without creds.
 - Actions logs deprecation warnings for v2 actions / Node 20 -> v24; can bump to
   `redhat-actions/*@v3` later.
-- Base/RPM/Chrome updates are picked up on every scheduled/manual/push rebuild;
-  pinned OpenCode/Nerd Font require `overlay-dnf upgrade` + commit/push.
+- Actions updated to node24: `actions/checkout@v5`, `actions/setup-python@v6`,
+  `actions/upload-artifact@v6` in `iso.yml`; `redhat-actions/buildah-build@v2`
+  and `push-to-registry@v2` still work (bump to v3 optional).
+- Base/RPM/Chrome/GitHub CLI updates are picked up on every scheduled/manual/push
+  rebuild; pinned OpenCode/Nerd Font require `overlay-dnf upgrade` + commit/push.
+- ISO workflow `.github/workflows/iso.yml` runs on `v*` tags or
+  `workflow_dispatch` (optional `release_tag`), builds from the published GHCR
+  image on `ubuntu-22.04`, uploads `yoga-silverblue-installer-iso` artifact, and
+  splits ISO into <2 GiB release parts when releasing. Artifact upload verified
+  (run `50835508144`); split-release publishing path still untested.
+- `.github/workflows/iso.yml` requires rootful podman overlay storage config
+  (bind storage under `/mnt`, `storage.conf`, sqlite DBConfig fix) and podman
+  3.4 rejects `--privileged` + `--cap-add=ALL`; `scripts/build-iso.sh` tolerates
+  podman exit 127 during cleanup when `install.iso` was produced.
+- Ubuntu 26.04 (`ubuntu-latest` at the time) kernel 7 + AppArmor
+  `bwrap-userns-restrict` blocks osbuild's nested bwrap mounts; hence pin to
+  `ubuntu-22.04`.
 
 ### Theming subsystem (ported from Workstation)
 
@@ -231,7 +254,7 @@ overlay-dnf update [--apply] [--force]
   Must pass `--rootfs btrfs` (default failed: `missing required info: DefaultRootFs`).
   Also `pkexec` pops a GUI password dialog; user can type sudo password.
 - **QEMU boot test:** booted qcow2 with QEMU 11.1.3, KVM, OVMF (`/usr/share/edk2/ovmf/OVMF_CODE.fd` + copy of `OVMF_VARS.fd`), `-vga virtio -display none -monitor unix:...`; screendump via monitor socket, convert PPM with ImageMagick; serial log shows full boot because Image Builder adds `console=tty0 console=ttyS0`. First boot reaches GNOME Initial Setup; test image with temporary user + GDM autologin + sshd reaches GNOME desktop and allows SSH theming checks. Temporary test identity must never go into repo/final image.
-- **GNOME Software:** included in base (`gnome-software-51.1`, `gnome-software-rpm-ostree`, plugins flatpak/rpm-ostree/fwupd/dnf5; rpm-ostree + bootc + fwupd present). Flathub remote file baked. Not yet opened/tested inside VM; expected to manage Flatpaks, OS updates, firmware; not arbitrary host RPM installs.
+- **GNOME Software:** included in base (`gnome-software-51.1`, `gnome-software-rpm-ostree`, plugins flatpak/rpm-ostree/fwupd/dnf5; rpm-ostree + bootc + fwupd present). Flathub remote file baked. Verified in VM: Installed/Explore/Updates pages work (Updates reports Up to Date); click-through GUI Flatpak install of Flatseal (`com.github.tchx84.Flatseal 2.4.1`) succeeded from Fedora remote. First launch may prompt about third-party repos; source dropdown lets you choose Fedora Linux vs Flathub. Not for arbitrary host RPM installs (use `overlay-dnf` + image rebuild).
 - **Installer ISO `anaconda-iso`:** WITHOUT a custom kickstart config it performs an automated kickstart install (`/osbuild.ks`: `autopart --nohome --type=btrfs`, `reboot --eject`, root locked, no user, no LUKS) and its post script runs `bootc switch --mutate-in-place --transport registry <image-ref>` — not interactive, and with a local-registry ref it would track `localhost:5000/...`. To get an **interactive Anaconda installer**, mount a `config.toml` containing:
   ```toml
   [customizations.installer.kickstart]
@@ -245,28 +268,27 @@ overlay-dnf update [--apply] [--force]
 - Milestone 1 (image with packages/apps/extensions): **done**, boots in QEMU VM.
 - Milestone 2 (theming port): **done**, verified in VM light/dark + day/night accent.
 - Milestone 3 (automation + installer):
-  - GitHub Actions image build/push: **done** (public GHCR image; latest verified run `50800047013` succeeded, digest `sha256:07dc2267...`).
+  - GitHub Actions image build/push: **done** (public GHCR image; latest verified runs `50959807146` and `50963794019` succeeded; latest image includes `git`, `gh`, updated `overlay-dnf`, and GSConnect system-install fix).
   - Daily scheduled rebuild: **done** (`17 4 * * *` UTC).
-  - `overlay-dnf` with list/install/remove/restore/status/update/check-update/upgrade: **done**.
+  - `overlay-dnf` with list/install/remove/restore/status/update/check-update/upgrade: **done**; read-only commands fetch `overlay.yaml` from GitHub when no local repo exists, and `overlay-dnf update` on a bootc host works without a local clone. Editing commands require a clone and print a `git clone` hint.
+  - `git` and GitHub CLI (`gh`) added to `packages.install` in `overlay.yaml` (commit `ae9ab42`).
   - Extension Manager Flatpak preinstall declaration + custom `flatpak-preinstall.service`: **done**; verified in booted VM — service ran on first boot, installed `org.gnome.Platform/51` runtimes + `com.mattjakeman.ExtensionManager 0.7.0` from Flathub (took ~1m30s on VM network), desktop file exported, service exited 0.
   - Interactive installer ISO (`anaconda-iso` + `files/iso-config.toml`, built via `scripts/build-iso.sh`): **built and booted in QEMU**; reached interactive Anaconda Installation Summary and confirmed storage spoke has "Encrypt my data" LUKS checkbox. Output `build/iso-interactive/bootiso/install.iso` (~4.6 GB).
   - GitHub Actions ISO workflow (`.github/workflows/iso.yml`): **DONE** — run `50835508144` succeeded; built interactive ISO from GHCR image and uploaded `yoga-silverblue-installer-iso` artifact (4,557,337,110 bytes) + `SHA256SUMS` (artifact ID `17454151107`, 14-day retention). Release split-part path (`workflow_dispatch` `release_tag` / `v*` tag) still untested. Key CI findings: GitHub `ubuntu-latest` moved to Ubuntu 26.04 (kernel 7 + AppArmor `bwrap-userns-restrict`) which blocks osbuild's nested bwrap mounts (`/run/osbuild/tree/dev: permission denied`) even in a privileged container; pin ISO job to `ubuntu-22.04` (podman 3.4 rejects `--privileged` + `--cap-add=ALL`; requires rootful overlay storage fix + storage bind on `/mnt`); `scripts/build-iso.sh` tolerates a podman exit-127 cleanup error after the ISO is successfully produced. Actions bumped to node24 (`checkout@v5`, `setup-python@v6`, `upload-artifact@v6`).
   - Full QEMU install-from-ISO incl. LUKS: **DONE**. Booted interactive ISO, selected "Encrypt my data" with passphrase, created admin user `brett`, installed to 30G virtio disk, rebooted without ISO; LUKS prompt appeared and unlocked; GDM login worked; GNOME desktop loaded with dash-to-panel/ArcMenu, gold/yellow wallpaper-derived folder/Files icons, theming service active, Extension Manager already preinstalled (flatpak list shows com.mattjakeman.ExtensionManager 0.7.0 system), GNOME Software launched with Installed/Explore/Updates pages (Updates: "Up to Date, Last checked: Just now"; Installed lists Extension Manager + our added system apps). Test credentials were VM-only, never in repo/image.
   - Verify GNOME Software: **done** — launches, shows Flathub/Explore content, Installed page lists Flatpak + system apps, Updates check works and reports Up to Date. Click-through GUI Flatpak install tested: searched Flatseal, clicked Install, Software pulled Fedora Flatpak runtime deps and installed `com.github.tchx84.Flatseal 2.4.1` (origin fedora), button changed to Open; `flatpak list` confirmed. Third-party repo prompt can appear; Flathub remote itself is already configured. Source dropdown on app page allows choosing Fedora Linux vs Flathub.
+  - **Real hardware (Lenovo Yoga Pro 14 ASP9):** installed from the CI-built interactive ISO with LUKS. GNOME desktop, Chrome, apps, extensions, Extension Manager, gh/git and overlay-dnf all present. GSConnect initially errored with `GLib.FileError: Failed to open file "/usr/local/share/glib-2.0/schemas/gschemas.compiled"`; fixed in commit `8eb4d93` (system paths + schema/D-Bus/desktop/icon install); user confirmed after `bootc upgrade` that GSConnect starts.
+  - **Dev host cleanup:** local Podman images, duplicate CI/local ISOs and caches removed; one verified CI installer ISO kept at `~/Downloads/bootiso/install.iso`. Local `build/` output removed (regenerated on build).
 
 ## Next recommended steps
 
-1. Build installer ISO from published image with `bootc-image-builder`; test types
-   `anaconda-iso` / `bootc-installer` to confirm normal interactive Anaconda
-   experience with embedded custom image and optional LUKS. Rootful via pkexec,
-   `--rootfs btrfs`, output to `build/iso`.
-2. Add ISO build to GitHub Actions (separate workflow or job), upload ISO/checksum
-   as release/artifact; watch runner privileges/disk/time.
-3. Boot ISO in QEMU, install to virtual disk with LUKS, boot installed system,
-   verify theming service, extensions, apps, GNOME Software, overlays.
-4. Test GNOME Software: Flatpak install from Flathub, Updates page behavior with
-   bootc/rpm-ostree, firmware page; document fallback `bootc upgrade`.
-5. Test `overlay-dnf` on the installed bootc VM (`list`, `status`, `update`).
-6. Consider bumping deprecated actions (`buildah-build@v3`, `push-to-registry@v3`).
-7. Optional later: `overlay-dnf` local deploy via rootful build + `bootc switch
-   --transport containers-storage`; automated OpenCode pin updates; Secure Boot signing.
+1. Test the untested ISO release path: `gh workflow run iso.yml -f release_tag=v0.1.0`
+   and verify split-part upload/reassembly/checksums on a GitHub Release.
+2. Real-hardware checks on the laptop over time: suspend/resume, Wi-Fi/Bluetooth,
+   VA-API codecs (`vainfo`), audio/pipewire, firmware updates via GNOME Software.
+3. Optional: configure `gh auth login` on the laptop if package edits/pushes from
+   the laptop are wanted (not required for updates or read-only `overlay-dnf`).
+4. Consider bumping actions (`redhat-actions/buildah-build@v3`, `push-to-registry@v3`).
+5. Optional later: live ISO via `image-builder` `bootc-generic-iso` (not supported
+   by bootc-image-builder; needs `dracut-live` + live config); Secure Boot signing;
+   automated OpenCode pin updates.
