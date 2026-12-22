@@ -57,7 +57,15 @@ publicly to GHCR, and installed/updated via bootc.
    (`dash-to-panel@jderose9.github.com`), GSConnect
    (`gsconnect@andyholmes.github.io`), plus Fedora background-logo. Copied into
    `extensions/gnome-shell/`, installed system-wide and enabled via
-   `/etc/dconf/db/distro.d/00-yoga-extensions`.
+   `/etc/dconf/db/distro.d/00-yoga-extensions`. GSConnect was copied from a
+   user/local install, so `config.js` paths were fixed to `/usr/share/...`
+   (`PACKAGE_DATADIR`, `GSETTINGS_SCHEMA_DIR=/usr/share/glib-2.0/schemas`,
+   `PACKAGE_LOCALEDIR`, `GNOME_SHELL_LIBDIR=/usr/lib64`) and the renderer now
+   installs its system integration files from `files/gsconnect-system/usr/`
+   (D-Bus service, desktop entries, icons, firewalld service), copies the
+   GSConnect gschema XML to `/usr/share/glib-2.0/schemas/`, and runs
+   `glib-compile-schemas`. Previously GSConnect failed with
+   `GLib.FileError: Failed to open file "/usr/local/share/glib-2.0/schemas/gschemas.compiled"`.
 10. **Flatpaks:** Flathub remote baked in. `com.mattjakeman.ExtensionManager`
     is declared under `flatpaks.install` in `overlay.yaml`; the build writes
     `/usr/share/flatpak/preinstall.d/yoga.preinstall` and enables a custom

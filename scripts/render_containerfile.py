@@ -157,6 +157,21 @@ def render(cfg):
             "# GNOME Shell extensions (copied from workstation, system-wide)",
             "COPY extensions/gnome-shell/ /usr/share/gnome-shell/extensions/",
             "COPY files/etc/dconf/db/distro.d/00-yoga-extensions /etc/dconf/db/distro.d/00-yoga-extensions",
+        ]
+        gsconnect_uuid = "gsconnect@andyholmes.github.io"
+        gsconnect_dir = ROOT / "extensions" / "gnome-shell" / gsconnect_uuid
+        if gsconnect_uuid in enabled_exts and gsconnect_dir.exists():
+            # GSConnect is installed system-wide, so it needs its GSettings
+            # schema in the system schema dir, plus D-Bus service, desktop
+            # entries/icons and firewalld definition installed under /usr.
+            lines += [
+                "COPY files/gsconnect-system/usr/ /usr/",
+                f"COPY extensions/gnome-shell/{gsconnect_uuid}/schemas/org.gnome.Shell.Extensions.GSConnect.gschema.xml /usr/share/glib-2.0/schemas/",
+                "RUN glib-compile-schemas /usr/share/glib-2.0/schemas && \\",
+                "    (update-desktop-database /usr/share/applications >/dev/null 2>&1 || true) && \\",
+                "    (gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor >/dev/null 2>&1 || true)",
+            ]
+        lines += [
             "RUN dconf update",
             "",
         ]
